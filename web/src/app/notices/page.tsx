@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from "react";
 import { Navbar } from "@/components/Navbar";
 import { NoticeCard } from "@/components/NoticeCard";
 import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { BellOff, Search, Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 
 const BATCH_SIZE = 10;
@@ -25,11 +25,21 @@ interface Notice {
 }
 
 export default function NoticesPage() {
+    return (
+        <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-blue-500" /></div>}>
+            <NoticesContent />
+        </Suspense>
+    );
+}
+
+function NoticesContent() {
     const { user, role, loading: authLoading } = useAuth();
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const initialSearch = searchParams.get("search") || "";
     const [notices, setNotices] = useState<Notice[]>([]);
     const [loading, setLoading] = useState(true);
-    const [searchQuery, setSearchQuery] = useState("");
+    const [searchQuery, setSearchQuery] = useState(initialSearch);
     const [selectedCategory, setSelectedCategory] = useState("All");
     const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
 

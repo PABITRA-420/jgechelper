@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
+import { acquireBodyScrollLock } from "@/lib/utils";
 
 interface ConfirmModalProps {
     open: boolean;
@@ -35,14 +36,8 @@ export function ConfirmModal({
 
     // Lock body scroll when modal is open
     useEffect(() => {
-        if (open) {
-            document.body.style.overflow = "hidden";
-        } else {
-            document.body.style.overflow = "";
-        }
-        return () => {
-            document.body.style.overflow = "";
-        };
+        if (!open) return;
+        return acquireBodyScrollLock();
     }, [open]);
 
     if (!open) return null;

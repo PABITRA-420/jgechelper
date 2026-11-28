@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { acquireBodyScrollLock } from "@/lib/utils";
 
 const NAV_ITEMS = [
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -47,12 +48,8 @@ export default function AdminLayout({
 
     // Prevent scroll when sidebar is open on mobile
     useEffect(() => {
-        if (sidebarOpen) {
-            document.body.style.overflow = "hidden";
-        } else {
-            document.body.style.overflow = "unset";
-        }
-        return () => { document.body.style.overflow = "unset"; };
+        if (!sidebarOpen) return;
+        return acquireBodyScrollLock();
     }, [sidebarOpen]);
 
     if (loading) {

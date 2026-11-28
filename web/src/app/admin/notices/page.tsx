@@ -25,33 +25,20 @@ type EditNoticeType = {
 // ─── Notice Form ─────────────────────────────────────────────────────────────
 function NoticeForm({ editingNotice, onClearEdit }: { editingNotice: EditNoticeType | null, onClearEdit: () => void }) {
     const { user } = useAuth();
-    const [title, setTitle] = useState("");
-    const [category, setCategory] = useState("General");
-    const [desc, setDesc] = useState("");
+    const [title, setTitle] = useState(editingNotice?.title || "");
+    const [category, setCategory] = useState(editingNotice?.category || "General");
+    const [desc, setDesc] = useState(editingNotice?.description || "");
     const [posting, setPosting] = useState(false);
     const [sendNotification, setSendNotification] = useState(true);
 
     // File Upload State
     const [file, setFile] = useState<File | null>(null);
-    const [existingAttachment, setExistingAttachment] = useState<{ url: string | null, name: string | null }>({ url: null, name: null });
+    const [existingAttachment, setExistingAttachment] = useState<{ url: string | null, name: string | null }>({
+        url: editingNotice?.attachmentUrl || null,
+        name: editingNotice?.attachmentName || null,
+    });
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dragActive, setDragActive] = useState(false);
-
-    useEffect(() => {
-        if (editingNotice) {
-            setTitle(editingNotice.title);
-            setCategory(editingNotice.category);
-            setDesc(editingNotice.description);
-            setExistingAttachment({ url: editingNotice.attachmentUrl || null, name: editingNotice.attachmentName || null });
-            setFile(null);
-        } else {
-            setTitle("");
-            setCategory("General");
-            setDesc("");
-            setExistingAttachment({ url: null, name: null });
-            setFile(null);
-        }
-    }, [editingNotice]);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
@@ -535,7 +522,7 @@ export default function AdminNoticesPage() {
 
             <div className="grid gap-6 lg:grid-cols-2">
                 <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-                    <NoticeForm editingNotice={editingNotice} onClearEdit={() => setEditingNotice(null)} />
+                    <NoticeForm key={editingNotice?.id ?? "new"} editingNotice={editingNotice} onClearEdit={() => setEditingNotice(null)} />
                 </div>
 
                 <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">

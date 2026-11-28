@@ -97,3 +97,27 @@ export function validatePasswordStrength(password: string): string | null {
     }
     return null;
 }
+
+let activeScrollLocks = 0;
+
+/**
+ * Reference-counted body scroll lock so overlapping modals/drawers never
+ * prematurely unlock scrolling when one closes while another remains open.
+ */
+export function acquireBodyScrollLock(): () => void {
+    if (typeof document === "undefined") return () => {};
+    if (activeScrollLocks === 0) {
+        document.body.style.overflow = "hidden";
+    }
+    activeScrollLocks += 1;
+
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        activeScrollLocks = Math.max(0, activeScrollLocks - 1);
+        if (activeScrollLocks === 0) {
+            document.body.style.overflow = "";
+        }
+    };
+}

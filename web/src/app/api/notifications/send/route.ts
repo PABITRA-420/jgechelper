@@ -97,25 +97,41 @@ export async function POST(request: Request) {
             console.error("FCM Send Announcement Prune Error:", pruneErr);
         }
 
-        // Send push notifications
+        // Send data-only Web Push messages so both foreground (onMessage) and
+        // background (onBackgroundMessage in SW) render consistently without duplicates
+        const fcmData: Record<string, string> = {
+            title: cleanTitle,
+            body: cleanBody,
+            ...(cleanLink ? { link: cleanLink } : {}),
+        };
+
         if (isBatchTopics) {
-            const sendPromises = targetTopics.map(async (t) => {
-                try {
-                    return await messaging.send({
-                        notification: { title: cleanTitle, body: cleanBody },
-                        data: cleanLink ? { link: cleanLink } : {},
+            const results = await Promise.allSettled(
+                targetTopics.map((t) =>
+                    messaging.send({
+                        data: fcmData,
+                        webpush: {
+                            headers: {
+                                Urgency: "high",
+                            },
+                        },
                         topic: t,
-                    });
-                } catch (err) {
-                    console.error(`FCM failed for topic ${t}:`, err);
-                    return null;
-                }
-            });
-            await Promise.all(sendPromises);
+                    })
+                )
+            );
+            const succeeded = results.filter((r) => r.status === "fulfilled").length;
+            if (succeeded === 0) {
+                console.error("FCM batch send failed for all topics:", results);
+                return NextResponse.json({ error: "Failed to deliver notification to target topics" }, { status: 502 });
+            }
         } else {
             await messaging.send({
-                notification: { title: cleanTitle, body: cleanBody },
-                data: cleanLink ? { link: cleanLink } : {},
+                data: fcmData,
+                webpush: {
+                    headers: {
+                        Urgency: "high",
+                    },
+                },
                 topic: targetTopics[0],
             });
         }

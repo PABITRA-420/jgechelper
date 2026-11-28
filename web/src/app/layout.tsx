@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import MaintenanceWrapper from "@/components/MaintenanceWrapper";
 import NetworkMonitor from "@/components/NetworkMonitor";
+import NotificationListener from "@/components/NotificationListener";
 import { OnboardingWrapper } from "@/components/OnboardingModal";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Analytics } from "@vercel/analytics/next";
@@ -80,6 +81,7 @@ export default function RootLayout({
         >
           <AuthProvider>
             <NetworkMonitor />
+            <NotificationListener />
             <MaintenanceWrapper>
             <OnboardingWrapper>
               {children}

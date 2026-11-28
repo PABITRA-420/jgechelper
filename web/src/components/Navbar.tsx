@@ -2,30 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { Menu, LogOut, LayoutDashboard, User, X, Mail } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { collection, query, orderBy, limit, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { acquireBodyScrollLock } from "@/lib/utils";
 
 export function Navbar() {
     const { user, role, loading, logout } = useAuth();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+    const profileMenuRef = useRef<HTMLDivElement>(null);
     const pathname = usePathname();
-    const [hoveredPath, setHoveredPath] = useState(pathname);
+    const [hoveredPath, setHoveredPath] = useState<string | null>(null);
 
     const [newNoticeCount, setNewNoticeCount] = useState(0);
-
-    useEffect(() => {
-        setHoveredPath(pathname);
-    }, [pathname]);
 
     // Listen for new notices (< 24h old) — Feature #13
     useEffect(() => {
         if (!user || !role) {
-            setNewNoticeCount(0);
             return;
         }
 
@@ -48,6 +46,37 @@ export function Navbar() {
         return () => unsubscribe();
     }, [user, role]);
 
+    const displayNoticeCount = user && role ? newNoticeCount : 0;
+
+    // Close desktop profile dropdown on outside click or Escape key
+    useEffect(() => {
+        if (!isProfileMenuOpen) return;
+        const handleClickOutside = (event: MouseEvent) => {
+            if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+                setIsProfileMenuOpen(false);
+            }
+        };
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setIsProfileMenuOpen(false);
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        window.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("mousedown", handleClickOutside);
+            window.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [isProfileMenuOpen]);
+
+    // Close mobile menu on Escape key
+    useEffect(() => {
+        if (!isMobileMenuOpen) return;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setIsMobileMenuOpen(false);
+        };
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [isMobileMenuOpen]);
+
     const navItems = [
         { name: "Resources", path: "/resources" },
         { name: "Notices", path: "/notices" },
@@ -56,14 +85,8 @@ export function Navbar() {
 
     // Prevent background scrolling when mobile menu is open
     useEffect(() => {
-        if (isMobileMenuOpen) {
-            document.body.style.overflow = "hidden";
-        } else {
-            document.body.style.overflow = "unset";
-        }
-        return () => {
-            document.body.style.overflow = "unset";
-        };
+        if (!isMobileMenuOpen) return;
+        return acquireBodyScrollLock();
     }, [isMobileMenuOpen]);
 
     return (
@@ -82,13 +105,14 @@ export function Navbar() {
                 <div className="hidden items-center md:flex rounded-full border border-zinc-200/50 bg-white/50 p-1 dark:border-zinc-800/50 dark:bg-zinc-950/50">
                     {navItems.map((item) => {
                         const isActive = item.path === pathname;
-                        const isHovered = item.path === hoveredPath;
+                        const activeHover = hoveredPath ?? pathname;
+                        const isHovered = item.path === activeHover;
                         return (
                             <Link 
                                 key={item.path} 
                                 href={item.path}
                                 onMouseEnter={() => setHoveredPath(item.path)}
-                                onMouseLeave={() => setHoveredPath(pathname)}
+                                onMouseLeave={() => setHoveredPath(null)}
                                 className={`relative px-4 py-1.5 text-sm font-medium transition-colors ${isActive || isHovered ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-300'}`}
                             >
                                 {isHovered && (
@@ -100,9 +124,9 @@ export function Navbar() {
                                 )}
                                 <span className="relative z-10">
                                     {item.name}
-                                    {item.name === "Notices" && newNoticeCount > 0 && (
+                                    {item.name === "Notices" && displayNoticeCount > 0 && (
                                         <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white animate-pulse-shadow">
-                                            {newNoticeCount}
+                                            {displayNoticeCount}
                                         </span>
                                     )}
                                 </span>
@@ -122,12 +146,25 @@ export function Navbar() {
                     ) : user && role ? (
                         <div className="flex items-center gap-4">
                             {/* Desktop Profile Dropdown */}
-                            <div className="hidden md:flex items-center gap-3 relative group py-2">
+                            <div
+                                ref={profileMenuRef}
+                                onMouseEnter={() => setIsProfileMenuOpen(true)}
+                                onMouseLeave={() => setIsProfileMenuOpen(false)}
+                                className="hidden md:flex items-center gap-3 relative py-2"
+                            >
                                 <div className="flex flex-col items-end">
                                     <span className="text-xs font-semibold">{user.displayName}</span>
                                     <span className="text-[10px] text-muted-foreground uppercase">{role}</span>
                                 </div>
-                                <Link href="/settings" className="transition-transform hover:scale-105 active:scale-95" title="Profile Settings">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsProfileMenuOpen((prev) => !prev)}
+                                    aria-haspopup="menu"
+                                    aria-expanded={isProfileMenuOpen}
+                                    aria-label="Open profile menu"
+                                    className="rounded-full transition-transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                                    title="Profile Menu"
+                                >
                                     {user.photoURL ? (
                                         // eslint-disable-next-line @next/next/no-img-element
                                         <img src={user.photoURL} alt="Profile" className="h-9 w-9 rounded-full border border-zinc-200 dark:border-zinc-800" />
@@ -136,40 +173,68 @@ export function Navbar() {
                                             <User className="h-4 w-4 text-zinc-600 dark:text-zinc-400" />
                                         </div>
                                     )}
-                                </Link>
+                                </button>
 
                                 <button
+                                    type="button"
                                     onClick={logout}
                                     className="ml-2 rounded-full p-2 text-muted-foreground hover:bg-zinc-100 hover:text-red-500 dark:hover:bg-zinc-800"
                                     title="Sign Out"
+                                    aria-label="Sign Out"
                                 >
                                     <LogOut className="h-5 w-5" />
                                 </button>
 
                                 {/* Dropdown Menu */}
-                                <div className="absolute right-0 top-full hidden w-56 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-background shadow-xl group-hover:flex dark:border-zinc-800 animate-in fade-in slide-in-from-top-2">
+                                <div
+                                    role="menu"
+                                    className={`absolute right-0 top-full w-56 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-background shadow-xl dark:border-zinc-800 animate-in fade-in slide-in-from-top-2 ${isProfileMenuOpen ? "flex" : "hidden"}`}
+                                >
                                     <div className="p-3 border-b border-zinc-200 dark:border-zinc-800">
                                         <p className="text-sm font-medium truncate">{user.displayName}</p>
                                         <p className="text-xs text-muted-foreground truncate">{user.email || ""}</p>
                                     </div>
                                     <div className="p-1">
-                                        <Link href="/settings" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-secondary">
+                                        <Link
+                                            href="/settings"
+                                            role="menuitem"
+                                            onClick={() => setIsProfileMenuOpen(false)}
+                                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                                        >
                                             <User className="h-4 w-4" />
                                             Profile Settings
                                         </Link>
-                                        <a href="mailto:admin.jgechelper@gmail.com?subject=Feedback&body=Dear%20Admin%2C%0A%0A" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-secondary">
+                                        <a
+                                            href="mailto:admin.jgechelper@gmail.com?subject=Feedback&body=Dear%20Admin%2C%0A%0A"
+                                            role="menuitem"
+                                            onClick={() => setIsProfileMenuOpen(false)}
+                                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                                        >
                                             <Mail className="h-4 w-4" />
                                             Send Feedback
                                         </a>
                                         {role === 'admin' && (
-                                            <Link href="/admin" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-blue-600 hover:bg-blue-500/10">
+                                            <Link
+                                                href="/admin"
+                                                role="menuitem"
+                                                onClick={() => setIsProfileMenuOpen(false)}
+                                                className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-blue-600 hover:bg-blue-500/10"
+                                            >
                                                 <LayoutDashboard className="h-4 w-4" />
                                                 Admin Dashboard
                                             </Link>
                                         )}
                                     </div>
                                     <div className="p-1 border-t border-zinc-200 dark:border-zinc-800">
-                                        <button onClick={logout} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-red-500 hover:bg-red-500/10">
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                                setIsProfileMenuOpen(false);
+                                                logout();
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-red-500 hover:bg-red-500/10"
+                                        >
                                             <LogOut className="h-4 w-4" />
                                             Sign Out
                                         </button>
@@ -196,6 +261,9 @@ export function Navbar() {
 
                     {/* Mobile Menu Toggle */}
                     <button
+                        type="button"
+                        aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
+                        aria-expanded={isMobileMenuOpen}
                         className="md:hidden rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
                         onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
                     >
@@ -219,9 +287,9 @@ export function Navbar() {
                     </Link>
                     <Link href="/notices" onClick={() => setIsMobileMenuOpen(false)} className="text-lg font-medium text-foreground flex items-center">
                         Notices
-                        {newNoticeCount > 0 && (
+                        {displayNoticeCount > 0 && (
                             <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white animate-pulse-shadow">
-                                {newNoticeCount}
+                                {displayNoticeCount}
                             </span>
                         )}
                     </Link>
@@ -256,6 +324,10 @@ export function Navbar() {
 
                     {user && role && (
                         <>
+                            <Link href="/settings" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-2 text-lg font-medium text-foreground">
+                                <User className="h-5 w-5" />
+                                Profile Settings
+                            </Link>
                             <a href="mailto:admin.jgechelper@gmail.com?subject=Feedback&body=Dear%20Admin%2C%0A%0A" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-2 text-lg font-medium text-foreground w-full text-left">
                                 <Mail className="h-5 w-5" />
                                 Send Feedback

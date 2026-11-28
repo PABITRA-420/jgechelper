@@ -7,6 +7,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { getRelativeTime } from "@/lib/utils";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 type Announcement = {
     id: string;
@@ -35,6 +36,13 @@ export default function AdminNotificationsPage() {
     // History state
     const [history, setHistory] = useState<Announcement[]>([]);
     const [loadingHistory, setLoadingHistory] = useState(true);
+    const [confirmModal, setConfirmModal] = useState<{
+        open: boolean;
+        title: string;
+        message: string;
+        confirmLabel: string;
+        onConfirm: () => void;
+    }>({ open: false, title: "", message: "", confirmLabel: "Delete", onConfirm: () => {} });
 
     // Fetch sent announcements history
     useEffect(() => {
@@ -58,27 +66,43 @@ export default function AdminNotificationsPage() {
         return () => unsubscribe();
     }, []);
 
-    const handleDelete = async (id: string) => {
-        if (!confirm("Are you sure you want to delete this announcement log?")) return;
-        try {
-            await deleteDoc(doc(db, "announcements", id));
-            toast.success("Announcement log deleted.");
-        } catch (err) {
-            console.error("Failed to delete announcement log:", err);
-            toast.error("Failed to delete log.");
-        }
+    const handleDelete = (id: string) => {
+        setConfirmModal({
+            open: true,
+            title: "Delete Announcement Log",
+            message: "Are you sure you want to delete this announcement log?",
+            confirmLabel: "Delete",
+            onConfirm: async () => {
+                setConfirmModal(prev => ({ ...prev, open: false }));
+                try {
+                    await deleteDoc(doc(db, "announcements", id));
+                    toast.success("Announcement log deleted.");
+                } catch (err) {
+                    console.error("Failed to delete announcement log:", err);
+                    toast.error("Failed to delete log.");
+                }
+            },
+        });
     };
 
-    const handleClearHistory = async () => {
-        if (!confirm("Are you sure you want to clear the entire broadcast history? This will delete all logged announcements from Firestore.")) return;
-        try {
-            const deletePromises = history.map(ann => deleteDoc(doc(db, "announcements", ann.id)));
-            await Promise.all(deletePromises);
-            toast.success("Broadcast history cleared.");
-        } catch (err) {
-            console.error("Failed to clear broadcast history:", err);
-            toast.error("Failed to clear history.");
-        }
+    const handleClearHistory = () => {
+        setConfirmModal({
+            open: true,
+            title: "Clear Broadcast History",
+            message: "Are you sure you want to clear the entire broadcast history? This will delete all logged announcements from Firestore.",
+            confirmLabel: "Clear All",
+            onConfirm: async () => {
+                setConfirmModal(prev => ({ ...prev, open: false }));
+                try {
+                    const deletePromises = history.map(ann => deleteDoc(doc(db, "announcements", ann.id)));
+                    await Promise.all(deletePromises);
+                    toast.success("Broadcast history cleared.");
+                } catch (err) {
+                    console.error("Failed to clear broadcast history:", err);
+                    toast.error("Failed to clear history.");
+                }
+            },
+        });
     };
 
     const handleSend = async (e: React.FormEvent) => {
@@ -132,6 +156,15 @@ export default function AdminNotificationsPage() {
 
     return (
         <div className="space-y-6 sm:space-y-8">
+            <ConfirmModal
+                open={confirmModal.open}
+                title={confirmModal.title}
+                message={confirmModal.message}
+                confirmLabel={confirmModal.confirmLabel}
+                confirmVariant="danger"
+                onConfirm={confirmModal.onConfirm}
+                onCancel={() => setConfirmModal(prev => ({ ...prev, open: false }))}
+            />
             <div>
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Push Announcements</h1>
                 <p className="text-sm text-muted-foreground">Broadcast customize notification alerts directly to students&apos; devices.</p>

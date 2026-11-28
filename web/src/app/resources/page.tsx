@@ -5,7 +5,7 @@ import { useState, useEffect, Suspense } from "react";
 import { Navbar } from "@/components/Navbar";
 import { ResourceCard } from "@/components/ResourceCard";
 import { Search, ChevronRight, BookOpen, Loader2, X, Home } from "lucide-react";
-import { collection, query, onSnapshot, where } from "firebase/firestore";
+import { collection, query, onSnapshot, where, limit } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -58,12 +58,15 @@ function ResourcesContent() {
     const view = (searchParams.get("view") as "branches" | "semesters" | "resources") || "branches";
     const selectedBranch = searchParams.get("branch");
     const selectedSemester = searchParams.get("semester");
+    const urlSearch = searchParams.get("search") || "";
 
     const [selectedType, setSelectedType] = useState<string>("All");
     const { user, role, loading: authLoading } = useAuth();
     const [resources, setResources] = useState<Resource[]>([]);
+    const [globalSearchResults, setGlobalSearchResults] = useState<Resource[]>([]);
+    const [globalSearchLoading, setGlobalSearchLoading] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [searchQuery, setSearchQuery] = useState("");
+    const [searchQuery, setSearchQuery] = useState(urlSearch);
 
     // Semester resource counts (for badge on semester cards)
     const [semesterCounts, setSemesterCounts] = useState<Record<string, number>>({});
@@ -79,8 +82,40 @@ function ResourcesContent() {
     // Reset filters when view or branch/semester changes
     useEffect(() => {
         setSelectedType("All");
-        setSearchQuery("");
-    }, [view, selectedBranch, selectedSemester]);
+        setSearchQuery(urlSearch);
+    }, [view, selectedBranch, selectedSemester, urlSearch]);
+
+    // Deep-link global search when ?search= is passed at root /resources
+    useEffect(() => {
+        if (view !== "branches" || !urlSearch.trim() || !role) {
+            setGlobalSearchResults([]);
+            setGlobalSearchLoading(false);
+            return;
+        }
+        setGlobalSearchLoading(true);
+        const q = query(collection(db, "resources"), limit(200));
+        const term = urlSearch.trim().toLowerCase();
+        const unsub = onSnapshot(q, (snap) => {
+            const matched = (snap.docs
+                .map((d) => ({
+                    id: d.id,
+                    ...d.data(),
+                    date: d.data().createdAt?.toDate().toLocaleDateString() || "Unknown Date",
+                })) as Resource[])
+                .filter((r) => r.isDeleted !== true && r.visible !== false)
+                .filter((r) => {
+                    const branchText = (r.branches || (r.branch ? [r.branch] : [])).join(" ").toLowerCase();
+                    return (
+                        (r.title || "").toLowerCase().includes(term) ||
+                        (r.subject || "").toLowerCase().includes(term) ||
+                        branchText.includes(term)
+                    );
+                });
+            setGlobalSearchResults(matched);
+            setGlobalSearchLoading(false);
+        }, () => setGlobalSearchLoading(false));
+        return () => unsub();
+    }, [view, urlSearch, role]);
 
     // Fetch semester counts when on semesters view (filtered by branch to avoid fetching entire collection)
     useEffect(() => {
@@ -217,8 +252,44 @@ function ResourcesContent() {
                 ) : (
                     <AnimatePresence mode="wait">
 
-                        {/* STEP 1: BRANCH SELECTION */}
-                        {view === "branches" && (
+                        {/* STEP 1: BRANCH SELECTION (or deep-link global search results) */}
+                        {view === "branches" && urlSearch.trim() ? (
+                            <motion.div key="global-search" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-6">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <p className="text-sm text-muted-foreground">
+                                        {globalSearchLoading
+                                            ? `Searching resources for "${urlSearch}"...`
+                                            : `${globalSearchResults.length} result${globalSearchResults.length !== 1 ? "s" : ""} for "${urlSearch}"`}
+                                    </p>
+                                    <button
+                                        onClick={() => router.push("/resources")}
+                                        className="w-fit rounded-lg border border-zinc-200 px-4 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                                    >
+                                        Browse all departments
+                                    </button>
+                                </div>
+
+                                {globalSearchLoading ? (
+                                    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                                        {[1, 2, 3].map((i) => (
+                                            <div key={i} className="h-48 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800" />
+                                        ))}
+                                    </div>
+                                ) : globalSearchResults.length === 0 ? (
+                                    <div className="flex h-52 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 text-center dark:border-zinc-800 dark:bg-zinc-900/50">
+                                        <Search className="mb-3 h-10 w-10 text-zinc-300 dark:text-zinc-700" />
+                                        <p className="font-medium text-foreground">No matching resources found</p>
+                                        <p className="mt-1 text-sm text-muted-foreground">Try browsing by department and semester.</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                                        {globalSearchResults.map((resource) => (
+                                            <ResourceCard key={resource.id} resource={resource} />
+                                        ))}
+                                    </div>
+                                )}
+                            </motion.div>
+                        ) : view === "branches" && (
                             <motion.div
                                 key="branches"
                                 initial="hidden"

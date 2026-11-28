@@ -2,7 +2,7 @@
 
 import { Download, Eye, Loader2, X, BookOpen, ClipboardList, Calendar, File, AlertCircle } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
-import { getRelativeTime, getSafeHttpUrl } from "@/lib/utils";
+import { acquireBodyScrollLock, getRelativeTime, getSafeHttpUrl } from "@/lib/utils";
 
 interface ResourceProps {
     title: string;
@@ -94,15 +94,17 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
         ? getRelativeTime(resource.createdAt.toDate())
         : resource.date;
 
-    // Lock body scroll when preview modal is open (#12)
+    // Lock body scroll and listen for Escape when preview modal is open
     useEffect(() => {
-        if (showPreview) {
-            document.body.style.overflow = "hidden";
-        } else {
-            document.body.style.overflow = "";
-        }
+        if (!showPreview) return;
+        const releaseLock = acquireBodyScrollLock();
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setShowPreview(false);
+        };
+        window.addEventListener("keydown", handleKeyDown);
         return () => {
-            document.body.style.overflow = "";
+            releaseLock();
+            window.removeEventListener("keydown", handleKeyDown);
         };
     }, [showPreview]);
 
@@ -206,6 +208,7 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
                     <button
                         onClick={() => setShowPreview(true)}
                         disabled={!safeDownloadURL || !canPreview}
+                        aria-label="Preview Resource"
                         className="flex items-center justify-center rounded-lg border border-input bg-background/50 p-2 text-foreground transition-colors hover:bg-secondary disabled:opacity-50 disabled:cursor-not-allowed"
                         title={canPreview ? "Preview Resource" : "Preview not available for this file type"}
                     >
@@ -216,7 +219,12 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
 
             {/* Preview Modal */}
             {showPreview && safeDownloadURL && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in zoom-in-95 duration-200">
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Preview ${resource.title}`}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in zoom-in-95 duration-200"
+                >
                     <div className="absolute inset-0" onClick={() => setShowPreview(false)} />
                     <div className="relative flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl">
                         {/* Modal Header */}
@@ -231,6 +239,8 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
                                 </div>
                             </div>
                             <button
+                                type="button"
+                                aria-label="Close preview"
                                 onClick={() => setShowPreview(false)}
                                 className="rounded-full bg-white/5 p-2 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors"
                             >

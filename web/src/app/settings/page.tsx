@@ -12,7 +12,7 @@ import { toast } from "sonner";
 export default function SettingsPage() {
     const { user, role, userBranch } = useAuth();
     const [activeTab, setActiveTab] = useState("profile");
-    const [pushEnabled, setPushEnabled] = useState(false);
+    const [pushEnabled, setPushEnabled] = useState(true);
     const [loadingPush, setLoadingPush] = useState(true);
 
     useEffect(() => {
@@ -22,7 +22,7 @@ export default function SettingsPage() {
                 const userRef = doc(db, "users", user.uid);
                 const userSnap = await getDoc(userRef);
                 if (userSnap.exists()) {
-                    setPushEnabled(userSnap.data().pushEnabled === true);
+                    setPushEnabled(userSnap.data().pushEnabled !== false);
                 }
             } catch (err) {
                 console.error("Error loading push preference:", err);
@@ -64,7 +64,10 @@ export default function SettingsPage() {
                     body: JSON.stringify({ token, branch: userBranch }),
                 });
 
-                if (!res.ok) throw new Error("Subscription request failed");
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.error || "Subscription request failed");
+                }
 
                 const userRef = doc(db, "users", user.uid);
                 await updateDoc(userRef, { pushEnabled: true });

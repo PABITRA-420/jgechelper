@@ -21,7 +21,6 @@ export default function LoginPage() {
     useEffect(() => {
         if (user) {
             if (user.providerData.some(p => p.providerId === 'password') && !user.emailVerified) {
-                setError("Please verify your email before logging in. Check your inbox.");
                 if (logout) logout();
                 return;
             }
@@ -64,7 +63,9 @@ export default function LoginPage() {
         } catch (error: unknown) {
             console.error(error);
             const err = error as { code?: string };
-            if (err.code === "auth/user-disabled") {
+            if (err.code === "auth/email-not-verified") {
+                setError("Please verify your email before logging in. Check your inbox.");
+            } else if (err.code === "auth/user-disabled") {
                 setError("Your account has been suspended. Please contact support.");
             } else if (err.code === "auth/too-many-requests") {
                 setError("Too many failed attempts. Please try again later.");

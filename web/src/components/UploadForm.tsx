@@ -20,21 +20,36 @@ export type UploadFormResource = {
     fileName?: string;
 };
 
+const BRANCH_OPTIONS = ["CSE", "IT", "ECE", "ME", "EE", "CE"];
+
+function getInitialBranches(editingResource?: UploadFormResource | null): string[] {
+    if (editingResource?.branches && Array.isArray(editingResource.branches)) {
+        return editingResource.branches;
+    }
+    if (editingResource?.branch) {
+        return [editingResource.branch];
+    }
+    return ["CSE"];
+}
+
 export function UploadForm({ editingResource, onClearEdit }: { editingResource?: UploadFormResource | null, onClearEdit?: () => void }) {
     const [dragActive, setDragActive] = useState(false);
     const [file, setFile] = useState<File | null>(null);
-    const [existingAttachment, setExistingAttachment] = useState<{ url: string | null, name: string | null }>({ url: null, name: null });
+    const [existingAttachment, setExistingAttachment] = useState<{ url: string | null, name: string | null }>({
+        url: editingResource?.downloadURL || null,
+        name: editingResource?.fileName || null,
+    });
     const [uploading, setUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
 
     const { user } = useAuth();
 
     // Form State
-    const [title, setTitle] = useState("");
-    const [subject, setSubject] = useState("");
-    const [branches, setBranches] = useState<string[]>(["CSE"]);
-    const [semester, setSemester] = useState("1st Semester");
-    const [type, setType] = useState("Question Paper");
+    const [title, setTitle] = useState(editingResource?.title || "");
+    const [subject, setSubject] = useState(editingResource?.subject || "");
+    const [branches, setBranches] = useState<string[]>(() => getInitialBranches(editingResource));
+    const [semester, setSemester] = useState(editingResource?.semester || "1st Semester");
+    const [type, setType] = useState(editingResource?.type || "Question Paper");
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [sendNotification, setSendNotification] = useState(true);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -48,35 +63,6 @@ export function UploadForm({ editingResource, onClearEdit }: { editingResource?:
         document.addEventListener("mousedown", handleClickOutside);
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
-
-    const BRANCH_OPTIONS = ["CSE", "IT", "ECE", "ME", "EE", "CE"];
-
-    useEffect(() => {
-        if (editingResource) {
-            setTitle((editingResource.title as string) || "");
-            setSubject((editingResource.subject as string) || "");
-
-            // Handle legacy 'branch' field or new 'branches' array
-            let initialBranches = ["CSE"];
-            if (editingResource.branches && Array.isArray(editingResource.branches)) {
-                initialBranches = editingResource.branches as string[];
-            } else if (editingResource.branch) {
-                initialBranches = [editingResource.branch as string];
-            }
-            setBranches(initialBranches);
-
-            setSemester((editingResource.semester as string) || "1st Semester");
-            setType((editingResource.type as string) || "Question Paper");
-            setExistingAttachment({
-                url: (editingResource.downloadURL as string) || null,
-                name: (editingResource.fileName as string) || null
-            });
-            setFile(null);
-            setUploadProgress(0);
-        } else {
-            resetForm();
-        }
-    }, [editingResource]);
 
     const resetForm = () => {
         setTitle("");
