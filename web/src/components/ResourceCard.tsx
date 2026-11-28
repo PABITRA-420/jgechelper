@@ -2,7 +2,7 @@
 
 import { Download, Eye, Loader2, X, BookOpen, ClipboardList, Calendar, File, AlertCircle } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
-import { getRelativeTime } from "@/lib/utils";
+import { getRelativeTime, getSafeHttpUrl } from "@/lib/utils";
 
 interface ResourceProps {
     title: string;
@@ -59,16 +59,21 @@ const TYPE_CONFIG: Record<string, {
     },
 };
 
-function isPreviewable(url?: string): boolean {
+function isImageUrl(url?: string | null): boolean {
     if (!url) return false;
     const lower = url.toLowerCase().split("?")[0];
     return (
-        lower.endsWith(".pdf") ||
         lower.endsWith(".jpg") ||
         lower.endsWith(".jpeg") ||
         lower.endsWith(".png") ||
         lower.endsWith(".webp")
     );
+}
+
+function isPreviewable(url?: string | null): boolean {
+    if (!url) return false;
+    const lower = url.toLowerCase().split("?")[0];
+    return lower.endsWith(".pdf") || isImageUrl(url);
 }
 
 export function ResourceCard({ resource }: { resource: ResourceProps }) {
@@ -82,7 +87,9 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
 
     const typeConfig = TYPE_CONFIG[resource.type] ?? TYPE_CONFIG["Others"];
     const { Icon } = typeConfig;
-    const canPreview = isPreviewable(resource.downloadURL);
+    const safeDownloadURL = getSafeHttpUrl(resource.downloadURL);
+    const canPreview = isPreviewable(safeDownloadURL);
+    const isImagePreview = isImageUrl(safeDownloadURL);
     const relativeDate = resource.createdAt
         ? getRelativeTime(resource.createdAt.toDate())
         : resource.date;
@@ -106,13 +113,13 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
     };
 
     const handleDownload = () => {
-        if (!resource.downloadURL) return;
+        if (!safeDownloadURL) return;
         try {
             setDownloading(true);
             // Build a filename from the URL or fallback to the title
             let filename = resource.title;
             try {
-                const urlParts = resource.downloadURL.split("/");
+                const urlParts = safeDownloadURL.split("/");
                 const lastPart = urlParts[urlParts.length - 1];
                 filename = decodeURIComponent(lastPart.split("?")[0]) || resource.title;
             } catch { /* keep title as filename */ }
@@ -120,8 +127,8 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
             // Use a direct anchor link — the browser handles the download natively
             // with its own progress bar instead of buffering the entire file in JS memory.
             // Vercel Blob supports ?download=1 to force Content-Disposition: attachment.
-            const separator = resource.downloadURL.includes("?") ? "&" : "?";
-            const downloadUrl = `${resource.downloadURL}${separator}download=1`;
+            const separator = safeDownloadURL.includes("?") ? "&" : "?";
+            const downloadUrl = `${safeDownloadURL}${separator}download=1`;
 
             const a = document.createElement("a");
             a.href = downloadUrl;
@@ -131,7 +138,7 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
             a.click();
             document.body.removeChild(a);
         } catch {
-            window.open(resource.downloadURL, "_blank");
+            window.open(safeDownloadURL, "_blank", "noopener,noreferrer");
         } finally {
             // Small delay so the button doesn't flash instantly
             setTimeout(() => setDownloading(false), 1000);
@@ -190,7 +197,7 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
                 <div className="relative z-10 mt-4 flex items-center gap-3">
                     <button
                         onClick={handleDownload}
-                        disabled={downloading || !resource.downloadURL}
+                        disabled={downloading || !safeDownloadURL}
                         className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-foreground py-2 text-sm font-medium text-background transition-transform active:scale-95 disabled:opacity-70 disabled:active:scale-100"
                     >
                         {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -198,7 +205,7 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
                     </button>
                     <button
                         onClick={() => setShowPreview(true)}
-                        disabled={!resource.downloadURL || !canPreview}
+                        disabled={!safeDownloadURL || !canPreview}
                         className="flex items-center justify-center rounded-lg border border-input bg-background/50 p-2 text-foreground transition-colors hover:bg-secondary disabled:opacity-50 disabled:cursor-not-allowed"
                         title={canPreview ? "Preview Resource" : "Preview not available for this file type"}
                     >
@@ -208,7 +215,7 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
             </div>
 
             {/* Preview Modal */}
-            {showPreview && resource.downloadURL && (
+            {showPreview && safeDownloadURL && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in zoom-in-95 duration-200">
                     <div className="absolute inset-0" onClick={() => setShowPreview(false)} />
                     <div className="relative flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl">
@@ -234,11 +241,22 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
                         {/* Modal Content */}
                         <div className="flex-1 w-full bg-zinc-900/50 p-2 sm:p-4">
                             {canPreview ? (
-                                <iframe
-                                    src={resource.downloadURL}
-                                    className="h-full w-full rounded-xl border border-white/5 bg-white"
-                                    title={resource.title}
-                                />
+                                isImagePreview ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                        src={safeDownloadURL}
+                                        alt={resource.title}
+                                        referrerPolicy="no-referrer"
+                                        className="h-full w-full rounded-xl border border-white/5 bg-zinc-950 object-contain"
+                                    />
+                                ) : (
+                                    <iframe
+                                        src={safeDownloadURL}
+                                        referrerPolicy="no-referrer"
+                                        className="h-full w-full rounded-xl border border-white/5 bg-white"
+                                        title={resource.title}
+                                    />
+                                )
                             ) : (
                                 /* Fallback for non-previewable files (DOCX, XLSX, etc.) */
                                 <div className="flex h-full flex-col items-center justify-center gap-4 rounded-xl border border-white/5 text-center">

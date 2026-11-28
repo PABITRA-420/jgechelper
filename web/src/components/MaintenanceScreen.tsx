@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Mail, Clock, AlertTriangle, RefreshCw } from "lucide-react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
+import { getSafeMailtoHref } from "@/lib/utils";
 
 const EngineeringRunner = dynamic(() => import("./EngineeringRunner"), { ssr: false });
 const BranchAnimations = dynamic(() => import("./BranchAnimations"), { ssr: false });
@@ -268,7 +269,7 @@ export default function MaintenanceScreen({ contactEmail = "admin@jgec.ac.in", e
                                 Refresh
                             </motion.button>
                             <motion.a
-                                href={`mailto:${contactEmail}`}
+                                href={getSafeMailtoHref(contactEmail) ?? "mailto:admin@jgec.ac.in"}
                                 className="flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-sm font-medium text-white border border-blue-400/20 hover:bg-blue-500 transition-all"
                                 whileHover={{ scale: 1.04, boxShadow: "0 0 20px rgba(37,99,235,0.4)" }}
                                 whileTap={{ scale: 0.96 }}

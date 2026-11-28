@@ -18,10 +18,6 @@ import { auth, db } from "@/lib/firebase";
 import { doc, setDoc, updateDoc, serverTimestamp, onSnapshot } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 
-// CONFIG: Admin Allowlist (Only used for FIRST login to assign initial role)
-// After the role is saved to Firestore, this list is ignored for that user.
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || "").split(",").map(e => e.trim()).filter(Boolean);
-
 // Role type definitions
 type UserRole = "admin" | "user" | null;
 
@@ -105,32 +101,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                             }
                         } else {
                             // NEW USER LOGIC: Only runs once when document isn't found
-                            const isAdmin = currentUser.email && ADMIN_EMAILS.includes(currentUser.email);
-                            const initialRole: UserRole = isAdmin ? "admin" : "user";
-
-                            const newUserData: Record<string, unknown> = {
-                                uid: currentUser.uid,
-                                email: currentUser.email,
-                                role: initialRole,
-                                createdAt: serverTimestamp(),
-                                lastLogin: serverTimestamp(),
-                            };
-
                             const tempName = typeof window !== 'undefined' ? localStorage.getItem("tempDisplayName") : null;
-                            if (currentUser.displayName) {
-                                newUserData.displayName = currentUser.displayName;
-                            } else if (tempName) {
-                                newUserData.displayName = tempName;
-                            } else if (currentUser.email) {
-                                newUserData.displayName = currentUser.email.split('@')[0];
-                            } else {
-                                newUserData.displayName = "User";
+                            let initialRole: UserRole = "user";
+
+                            try {
+                                const idToken = await currentUser.getIdToken();
+                                const res = await fetch("/api/auth/sync-role", {
+                                    method: "POST",
+                                    headers: {
+                                        "Content-Type": "application/json",
+                                        "Authorization": `Bearer ${idToken}`,
+                                    },
+                                    body: JSON.stringify({ displayName: tempName || currentUser.displayName || null }),
+                                });
+                                if (res.ok) {
+                                    const data = await res.json();
+                                    initialRole = data.role === "admin" ? "admin" : "user";
+                                    lastLoginUpdated = true;
+                                } else if (res.status === 401 || res.status === 403) {
+                                    setRole(null);
+                                    setUserBranch(null);
+                                    setLoading(false);
+                                    return;
+                                } else {
+                                    throw new Error("Profile sync endpoint failed");
+                                }
+                            } catch {
+                                const newUserData: Record<string, unknown> = {
+                                    uid: currentUser.uid,
+                                    email: currentUser.email,
+                                    role: "user",
+                                    createdAt: serverTimestamp(),
+                                    lastLogin: serverTimestamp(),
+                                };
+
+                                if (currentUser.displayName) {
+                                    newUserData.displayName = currentUser.displayName;
+                                } else if (tempName) {
+                                    newUserData.displayName = tempName;
+                                } else if (currentUser.email) {
+                                    newUserData.displayName = currentUser.email.split('@')[0];
+                                } else {
+                                    newUserData.displayName = "User";
+                                }
+
+                                if (currentUser.photoURL) newUserData.photoURL = currentUser.photoURL;
+                                await setDoc(userRef, newUserData, { merge: true });
                             }
-
-                            if (currentUser.photoURL) newUserData.photoURL = currentUser.photoURL;
-
-                            // Create User Document
-                            await setDoc(userRef, newUserData, { merge: true });
 
                             // Clean up localStorage
                             if (tempName) {

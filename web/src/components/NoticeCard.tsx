@@ -1,6 +1,6 @@
 import { Calendar, AlertCircle, ExternalLink, Megaphone, BookOpen, TreePalm, FileText, ImageIcon } from "lucide-react";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { getRelativeTimeFromMs } from "@/lib/utils";
+import { getRelativeTimeFromMs, getSafeHttpUrl } from "@/lib/utils";
 
 interface NoticeProps {
     id: number | string;
@@ -81,6 +81,7 @@ export function NoticeCard({ notice }: { notice: NoticeProps }) {
         }
         return "";
     }, [notice.createdAt]);
+    const safeAttachmentUrl = getSafeHttpUrl(notice.attachmentUrl);
 
     return (
         <div 
@@ -130,10 +131,10 @@ export function NoticeCard({ notice }: { notice: NoticeProps }) {
                         {notice.description}
                     </p>
 
-                    {notice.attachmentUrl && (
+                    {safeAttachmentUrl && (
                         <div className="mt-4">
                             <a
-                                href={notice.attachmentUrl}
+                                href={safeAttachmentUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-blue-400 dark:hover:bg-zinc-800"

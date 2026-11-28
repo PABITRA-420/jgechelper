@@ -95,6 +95,22 @@ export async function verifyAuthenticatedUser(
 }
 
 /**
+ * Checks Firestore settings/general for active maintenance mode so non-admin
+ * server endpoints cannot be accessed when maintenance is enabled.
+ */
+export async function isMaintenanceModeActive(): Promise<boolean> {
+    try {
+        const settingsSnap = await getAdminDb().collection("settings").doc("general").get();
+        if (!settingsSnap.exists) return false;
+        const data = settingsSnap.data();
+        return (data?.maintenance_mode ?? data?.maintenanceMode) === true;
+    } catch (error) {
+        console.error("Failed to check maintenance mode state:", error);
+        return false;
+    }
+}
+
+/**
  * Validates that a notification redirect link is either a safe app-relative path
  * or an explicit https:// URL (blocking javascript:, data:, //, etc.).
  */

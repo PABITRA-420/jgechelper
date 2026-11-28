@@ -43,8 +43,11 @@ export default function NoticesPage() {
         }
     }, [user, role, authLoading, router]);
 
-    // Real-time listener (onSnapshot) — Feature #1
+    // Real-time listener (onSnapshot) — only subscribe once authenticated and verified
     useEffect(() => {
+        if (authLoading || !user || !role) {
+            return;
+        }
         const noticesRef = collection(db, "notices");
         const q = query(noticesRef, orderBy("createdAt", "desc"));
 
@@ -75,7 +78,7 @@ export default function NoticesPage() {
         });
 
         return () => unsubscribe();
-    }, []);
+    }, [authLoading, user, role]);
 
     // Filter notices by category + search query
     const filteredNotices = useMemo(() => {

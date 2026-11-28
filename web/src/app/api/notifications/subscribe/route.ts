@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
 import { getAdminApp, getAdminDb } from "@/lib/firebase-admin";
-import { ALLOWED_BRANCH_SET, verifyAuthenticatedUser } from "@/lib/api-auth";
+import { ALLOWED_BRANCH_SET, isMaintenanceModeActive, verifyAuthenticatedUser } from "@/lib/api-auth";
 import * as admin from "firebase-admin";
 
 export async function POST(request: Request) {
     try {
         const authResult = await verifyAuthenticatedUser(request);
         if (authResult.errorResponse) return authResult.errorResponse;
-        const { uid } = authResult.context;
+        const { uid, role } = authResult.context;
+
+        if (role !== "admin" && (await isMaintenanceModeActive())) {
+            return NextResponse.json({ error: "Service is currently under maintenance" }, { status: 503 });
+        }
 
         let payload: unknown;
         try {

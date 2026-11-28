@@ -13,7 +13,7 @@ interface MaintenanceWrapperProps {
 }
 
 export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps) {
-    const { role, user, loading: authLoading } = useAuth();
+    const { role, loading: authLoading } = useAuth();
     const pathname = usePathname();
     const [maintenanceMode, setMaintenanceMode] = useState(false);
     const [contactEmail, setContactEmail] = useState("admin@jgec.ac.in");
@@ -63,13 +63,16 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
             // Users already on the page keep their timestamp for the lifetime of
             // that tab, so they can freely navigate (resources, notices, etc.)
             // without being interrupted.
+            const now = Date.now();
             const storedTime = sessionStorage.getItem("arrival_time");
-            if (!storedTime) {
-                const now = Date.now();
+            const parsedStored = storedTime ? parseInt(storedTime, 10) : NaN;
+            // Reject tampered past/future timestamps outside realistic bounds
+            const MIN_VALID_TIMESTAMP = 1704067200000; // 2024-01-01T00:00:00Z
+            if (!Number.isFinite(parsedStored) || parsedStored < MIN_VALID_TIMESTAMP || parsedStored > now) {
                 sessionStorage.setItem("arrival_time", now.toString());
                 setTimeout(() => setArrivalTime(now), 0);
             } else {
-                setTimeout(() => setArrivalTime(parseInt(storedTime, 10)), 0);
+                setTimeout(() => setArrivalTime(parsedStored), 0);
             }
         }
     }, []);
@@ -94,10 +97,8 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
         );
     }
 
-    // 3. Admin Bypass: Admins pass through regardless of maintenance mode
-    const adminEmails = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || "").split(",").map(e => e.trim()).filter(Boolean);
-    const isSuperAdmin = user?.email ? adminEmails.includes(user.email) : false;
-    if (role === "admin" || isSuperAdmin) {
+    // 3. Admin Bypass: Verified Firestore admins pass through regardless of maintenance mode
+    if (role === "admin") {
         return (
             <>
                 {/* Professional Sticky Banner to notify Admin they are bypassing maintenance */}
@@ -122,8 +123,8 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
         return <>{children}</>;
     }
 
-    // 5. Existing Users vs New Users Logic (General Users)
-    const isNewVisitor = maintenanceStartedAt ? arrivalTime > maintenanceStartedAt : false;
+    // 5. Existing Users vs New Users Logic (General Users) — fail closed if start timestamp is missing
+    const isNewVisitor = maintenanceStartedAt ? arrivalTime > maintenanceStartedAt : true;
 
 
     if (maintenanceMode) {

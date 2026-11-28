@@ -208,7 +208,7 @@ function ResourcesContent() {
             </div>
 
             <div className="container mt-8 px-4 md:px-6">
-                {authLoading ? (
+                {authLoading || !user || !role ? (
                     <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 animate-pulse">
                         {[1, 2, 3, 4, 5, 6].map((i) => (
                             <div key={i} style={{ animationDelay: `${i * 100}ms` }} className="h-[180px] rounded-2xl bg-zinc-200/50 dark:bg-zinc-800/50" />

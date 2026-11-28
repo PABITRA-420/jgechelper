@@ -34,7 +34,13 @@ export default function AdminFileUpload({
         setIsDragging(false);
     };
 
+    const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20MB
+
     const validateAndSetFile = (selectedFile: File) => {
+        if (selectedFile.size > MAX_FILE_SIZE) {
+            setError("File too large. Maximum allowed size is 20 MB.");
+            return;
+        }
         setError(null);
         setIsSuccess(false);
         setUploadProgress(0);

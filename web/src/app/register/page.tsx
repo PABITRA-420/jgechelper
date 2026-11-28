@@ -5,6 +5,7 @@ import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { validatePasswordStrength } from "@/lib/utils";
 
 export default function RegisterPage() {
     const { signInWithGoogle, registerWithEmail, user, role, loading: authLoading } = useAuth();
@@ -48,28 +49,9 @@ export default function RegisterPage() {
         setError(null);
 
         // Password Validation
-        if (password.length < 10) {
-            setError("Password must be at least 10 characters long.");
-            setLoading(false);
-            return;
-        }
-        if (!/[A-Z]/.test(password)) {
-            setError("Password must contain at least one uppercase letter.");
-            setLoading(false);
-            return;
-        }
-        if (!/[a-z]/.test(password)) {
-            setError("Password must contain at least one lowercase letter.");
-            setLoading(false);
-            return;
-        }
-        if (!/[0-9]/.test(password)) {
-            setError("Password must contain at least one number.");
-            setLoading(false);
-            return;
-        }
-        if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
-            setError("Password must contain at least one special character.");
+        const passwordError = validatePasswordStrength(password);
+        if (passwordError) {
+            setError(passwordError);
             setLoading(false);
             return;
         }
@@ -79,7 +61,16 @@ export default function RegisterPage() {
             setVerificationSent(true);
         } catch (err: unknown) {
             console.error(err);
-            setError((err as Error)?.message || "Registration failed. Try again.");
+            const code = (err as { code?: string })?.code;
+            if (code === "auth/weak-password") {
+                setError("Password does not meet security requirements.");
+            } else if (code === "auth/invalid-email") {
+                setError("Please enter a valid email address.");
+            } else if (code === "auth/too-many-requests") {
+                setError("Too many attempts. Please try again later.");
+            } else {
+                setError("Unable to complete registration. Please check your details or try signing in.");
+            }
         } finally {
             setLoading(false);
         }
