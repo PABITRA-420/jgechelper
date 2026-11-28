@@ -131,6 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                                     uid: currentUser.uid,
                                     email: currentUser.email,
                                     role: "user",
+                                    pushEnabled: true,
                                     createdAt: serverTimestamp(),
                                     lastLogin: serverTimestamp(),
                                 };
@@ -203,7 +204,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const signInWithEmail = async (email: string, pass: string) => {
         try {
-            await signInWithEmailAndPassword(auth, email, pass);
+            const cred = await signInWithEmailAndPassword(auth, email, pass);
+            if (!cred.user.emailVerified) {
+                await signOut(auth);
+                throw { code: "auth/email-not-verified" };
+            }
         } catch (error) {
             console.error("Error signing in with Email", error);
             throw error;

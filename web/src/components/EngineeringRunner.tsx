@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable react-hooks/set-state-in-effect */
 
 import { useEffect, useRef, useState, useCallback } from "react";
 
@@ -99,7 +98,7 @@ const drawGear = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number
 };
 
 // ── Resistor ─────────────────────────────────────────────────
-const drawResistor = (ctx: CanvasRenderingContext2D, bx: number, by: number, w: number, h: number, frame: number) => {
+const drawResistor = (ctx: CanvasRenderingContext2D, bx: number, by: number, w: number, h: number) => {
     ctx.save();
     // body box
     const bh = h * 0.45, bby = by + h * 0.28;
@@ -226,7 +225,7 @@ const drawObstacle = (ctx: CanvasRenderingContext2D, obs: Obstacle, frame: numbe
     ctx.save();
     switch (obs.type) {
         case "gear": drawGear(ctx, bx + obs.width / 2, by + obs.height / 2, obs.height / 2 - 2, frame); break;
-        case "resistor": drawResistor(ctx, bx, by, obs.width, obs.height, frame); break;
+        case "resistor": drawResistor(ctx, bx, by, obs.width, obs.height); break;
         case "capacitor": drawCapacitor(ctx, bx, by, obs.width, obs.height, frame); break;
         case "beam": drawBeam(ctx, bx, by, obs.width, obs.height); break;
         case "code": drawCode(ctx, bx, by, obs.width, obs.height, frame); break;

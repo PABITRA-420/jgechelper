@@ -34,7 +34,6 @@ export default function AdminSettingsPage() {
         };
 
         fetchSettings();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleSave = async (e: React.FormEvent) => {

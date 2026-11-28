@@ -16,7 +16,7 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
     const { role, loading: authLoading } = useAuth();
     const pathname = usePathname();
     const [maintenanceMode, setMaintenanceMode] = useState(false);
-    const [contactEmail, setContactEmail] = useState("admin@jgec.ac.in");
+    const [contactEmail, setContactEmail] = useState("admin.jgechelper@gmail.com");
     const [estimatedEndTime, setEstimatedEndTime] = useState<string | null>(null);
     const [maintenanceStartedAt, setMaintenanceStartedAt] = useState<number | null>(null);
     const [settingsLoading, setSettingsLoading] = useState(true);
@@ -29,7 +29,7 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
             if (docSnap.exists()) {
                 const data = docSnap.data();
                 setMaintenanceMode(data.maintenance_mode ?? data.maintenanceMode ?? false);
-                setContactEmail(data.contactEmail || "admin@jgec.ac.in");
+                setContactEmail(data.contactEmail || "admin.jgechelper@gmail.com");
                 setEstimatedEndTime(data.estimated_end_time || data.maintenanceEndTime || null);
 
                 const startedAtRaw = data.maintenance_started_at || data.maintenanceStartedAt;

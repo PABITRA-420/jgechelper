@@ -413,7 +413,7 @@ export default function AdminResourcesPage() {
 
             <div className="grid gap-6 lg:grid-cols-3">
                 <div className="lg:col-span-1">
-                    <UploadForm editingResource={editingResource} onClearEdit={() => setEditingResource(null)} />
+                    <UploadForm key={editingResource?.id ?? "new"} editingResource={editingResource} onClearEdit={() => setEditingResource(null)} />
                 </div>
 
                 <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 lg:col-span-2">

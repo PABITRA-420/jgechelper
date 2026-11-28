@@ -124,7 +124,7 @@ function TimeUnit({ value, label, highlight = false }: { value: number; label: s
 }
 
 /* ── Main ───────────────────────────────────────────────────── */
-export default function MaintenanceScreen({ contactEmail = "admin@jgec.ac.in", estimatedEndTime }: MaintenanceScreenProps) {
+export default function MaintenanceScreen({ contactEmail = "admin.jgechelper@gmail.com", estimatedEndTime }: MaintenanceScreenProps) {
     const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number } | null>(null);
     const [isClient, setIsClient] = useState(false);
     const [showGame, setShowGame] = useState(false);
@@ -269,7 +269,7 @@ export default function MaintenanceScreen({ contactEmail = "admin@jgec.ac.in", e
                                 Refresh
                             </motion.button>
                             <motion.a
-                                href={getSafeMailtoHref(contactEmail) ?? "mailto:admin@jgec.ac.in"}
+                                href={getSafeMailtoHref(contactEmail) ?? "mailto:admin.jgechelper@gmail.com"}
                                 className="flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-sm font-medium text-white border border-blue-400/20 hover:bg-blue-500 transition-all"
                                 whileHover={{ scale: 1.04, boxShadow: "0 0 20px rgba(37,99,235,0.4)" }}
                                 whileTap={{ scale: 0.96 }}

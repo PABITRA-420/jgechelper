@@ -54,6 +54,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             email: token.email || null,
             role: initialRole,
             displayName,
+            pushEnabled: true,
             createdAt: admin.firestore.FieldValue.serverTimestamp(),
             lastLogin: admin.firestore.FieldValue.serverTimestamp(),
         };

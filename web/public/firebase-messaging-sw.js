@@ -1,6 +1,6 @@
 // public/firebase-messaging-sw.js
-importScripts('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/12.8.0/firebase-app-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/12.8.0/firebase-messaging-compat.js');
 
 const firebaseConfig = {
     apiKey: "AIzaSyCX14ch5GE2Jj_peWkDKwvoH6w9846ZIMw",
@@ -15,17 +15,21 @@ firebase.initializeApp(firebaseConfig);
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
-    console.log('[firebase-messaging-sw.js] Received background message ', payload);
-    
-    const notificationTitle = payload.notification?.title || "New Update";
+    const notificationTitle =
+        payload.notification?.title || payload.data?.title || "New Update";
+    const notificationBody =
+        payload.notification?.body ||
+        payload.data?.body ||
+        "Check out the latest changes on JGECHelper.";
+
     const notificationOptions = {
-        body: payload.notification?.body || "Check out the latest changes on JGECHelper.",
-        icon: '/globe.svg',
-        badge: '/globe.svg',
+        body: notificationBody,
+        icon: '/icon.png',
+        badge: '/icon.png',
         data: payload.data || {},
     };
 
-    self.registration.showNotification(notificationTitle, notificationOptions);
+    return self.registration.showNotification(notificationTitle, notificationOptions);
 });
 
 function sanitizeNotificationUrl(rawLink) {
@@ -45,7 +49,7 @@ function sanitizeNotificationUrl(rawLink) {
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    
+
     // Extract and sanitize url from payload data
     const urlToOpen = sanitizeNotificationUrl(event.notification.data?.link);
     const resolvedTarget = new URL(urlToOpen, self.location.origin).href;
@@ -59,7 +63,16 @@ self.addEventListener('notificationclick', (event) => {
                     return client.focus();
                 }
             }
-            // If not open, open a new tab/window
+            // If an app window is open on same origin, focus and navigate it
+            for (let i = 0; i < windowClients.length; i++) {
+                const client = windowClients[i];
+                if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+                    if ('navigate' in client && typeof client.navigate === 'function') {
+                        return client.navigate(resolvedTarget).then((c) => (c ? c.focus() : undefined));
+                    }
+                }
+            }
+            // Otherwise open a new tab/window
             if (clients.openWindow) {
                 return clients.openWindow(resolvedTarget);
             }
