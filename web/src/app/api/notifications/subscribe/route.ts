@@ -1,20 +1,37 @@
 import { NextResponse } from "next/server";
-import { getAdminAuth, getAdminDb, getAdminApp } from "@/lib/firebase-admin";
+import { getAdminApp, getAdminDb } from "@/lib/firebase-admin";
+import { ALLOWED_BRANCH_SET, verifyAuthenticatedUser } from "@/lib/api-auth";
 import * as admin from "firebase-admin";
 
 export async function POST(request: Request) {
     try {
-        const authHeader = request.headers.get("authorization");
-        if (!authHeader?.startsWith("Bearer ")) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
-        const userToken = authHeader.split(" ")[1];
-        const decodedToken = await getAdminAuth().verifyIdToken(userToken);
-        const uid = decodedToken.uid;
+        const authResult = await verifyAuthenticatedUser(request);
+        if (authResult.errorResponse) return authResult.errorResponse;
+        const { uid } = authResult.context;
 
-        const { token, branch } = await request.json();
-        if (!token) {
-            return NextResponse.json({ error: "Missing registration token" }, { status: 400 });
+        let payload: unknown;
+        try {
+            payload = await request.json();
+        } catch {
+            return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+        }
+
+        const { token, branch } = (payload || {}) as Record<string, unknown>;
+        if (
+            typeof token !== "string" ||
+            token.trim().length < 20 ||
+            token.length > 4096 ||
+            /\s/.test(token)
+        ) {
+            return NextResponse.json({ error: "Invalid registration token" }, { status: 400 });
+        }
+
+        let validBranch: string | null = null;
+        if (branch !== undefined && branch !== null && branch !== "") {
+            if (typeof branch !== "string" || !ALLOWED_BRANCH_SET.has(branch)) {
+                return NextResponse.json({ error: "Invalid branch" }, { status: 400 });
+            }
+            validBranch = branch;
         }
 
         const adminDb = getAdminDb();
@@ -22,14 +39,14 @@ export async function POST(request: Request) {
         const messaging = admin.messaging(app);
 
         // Sanitize token for use as document ID in Firestore
-        const tokenDocId = token.replace(/[^a-zA-Z0-9-_]/g, '_');
+        const tokenDocId = token.replace(/[^a-zA-Z0-9-_]/g, "_");
         const tokenRef = adminDb.collection("users").doc(uid).collection("fcm_tokens").doc(tokenDocId);
 
         // Check for old branch to unsubscribe
         const docSnap = await tokenRef.get();
         if (docSnap.exists) {
             const oldBranch = docSnap.data()?.branch;
-            if (oldBranch && oldBranch !== branch) {
+            if (typeof oldBranch === "string" && ALLOWED_BRANCH_SET.has(oldBranch) && oldBranch !== validBranch) {
                 try {
                     await messaging.unsubscribeFromTopic(token, `branch_${oldBranch}`);
                 } catch (err) {
@@ -41,7 +58,7 @@ export async function POST(request: Request) {
         // Save/Update token in Firestore
         await tokenRef.set({
             token,
-            branch: branch || null,
+            branch: validBranch,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
 
@@ -49,14 +66,13 @@ export async function POST(request: Request) {
         await messaging.subscribeToTopic(token, "global");
 
         // Subscribe to branch topic if branch is selected
-        if (branch) {
-            await messaging.subscribeToTopic(token, `branch_${branch}`);
+        if (validBranch) {
+            await messaging.subscribeToTopic(token, `branch_${validBranch}`);
         }
 
         return NextResponse.json({ success: true });
     } catch (error: unknown) {
         console.error("FCM Subscription Error:", error);
-        const errMsg = error instanceof Error ? error.message : "Failed to subscribe";
-        return NextResponse.json({ error: errMsg }, { status: 500 });
+        return NextResponse.json({ error: "Failed to subscribe" }, { status: 500 });
     }
 }

@@ -47,6 +47,8 @@ export default function LoginPage() {
                 setError("Sign in popup was closed before completion.");
             } else if (err.code === 'auth/unauthorized-domain') {
                 setError("Domain not authorized in Firebase Console.");
+            } else if (err.code === 'auth/user-disabled') {
+                setError("Your account has been suspended. Please contact support.");
             } else {
                 setError("Google Sign In failed. Please try again.");
             }
@@ -62,7 +64,9 @@ export default function LoginPage() {
         } catch (error: unknown) {
             console.error(error);
             const err = error as { code?: string };
-            if (err.code === "auth/invalid-credential" || err.code === "auth/user-not-found") {
+            if (err.code === "auth/user-disabled") {
+                setError("Your account has been suspended. Please contact support.");
+            } else if (err.code === "auth/invalid-credential" || err.code === "auth/user-not-found") {
                 setError("Account not found. Please make sure you have registered first!");
             } else {
                 setError("Invalid email or password. Please try again.");

@@ -165,7 +165,9 @@ export function UploadForm({ editingResource, onClearEdit }: { editingResource?:
                 const blob = await upload(file.name, file, {
                     access: 'public',
                     handleUploadUrl: '/api/upload',
-                    clientPayload: idToken,
+                    headers: {
+                        Authorization: `Bearer ${idToken}`,
+                    },
                     onUploadProgress: (progressEvent) => {
                         if (progressEvent.percentage) {
                             setUploadProgress(progressEvent.percentage);
@@ -178,8 +180,11 @@ export function UploadForm({ editingResource, onClearEdit }: { editingResource?:
                     try {
                         await fetch("/api/upload", {
                             method: "DELETE",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ url: existingAttachment.url, clientPayload: idToken }),
+                            headers: {
+                                "Content-Type": "application/json",
+                                Authorization: `Bearer ${idToken}`,
+                            },
+                            body: JSON.stringify({ url: existingAttachment.url }),
                         });
                     } catch {
                         // Non-critical: old file stays in storage but new one is saved

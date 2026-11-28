@@ -28,24 +28,40 @@ messaging.onBackgroundMessage((payload) => {
     self.registration.showNotification(notificationTitle, notificationOptions);
 });
 
+function sanitizeNotificationUrl(rawLink) {
+    if (typeof rawLink !== 'string') return '/';
+    const trimmed = rawLink.trim();
+    if (!trimmed) return '/';
+    if (trimmed.startsWith('/')) {
+        return trimmed.startsWith('//') ? '/' : trimmed;
+    }
+    try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === 'https:' ? parsed.href : '/';
+    } catch {
+        return '/';
+    }
+}
+
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
     
-    // Extract url from payload data
-    const urlToOpen = event.notification.data?.link || '/';
+    // Extract and sanitize url from payload data
+    const urlToOpen = sanitizeNotificationUrl(event.notification.data?.link);
+    const resolvedTarget = new URL(urlToOpen, self.location.origin).href;
 
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
             // Check if there is already a window open with this URL
             for (let i = 0; i < windowClients.length; i++) {
                 const client = windowClients[i];
-                if (client.url === urlToOpen && 'focus' in client) {
+                if (client.url === resolvedTarget && 'focus' in client) {
                     return client.focus();
                 }
             }
             // If not open, open a new tab/window
             if (clients.openWindow) {
-                return clients.openWindow(urlToOpen);
+                return clients.openWindow(resolvedTarget);
             }
         })
     );

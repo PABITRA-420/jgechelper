@@ -160,8 +160,11 @@ function ResourceList({ onEdit }: { onEdit: (resource: ResourceType) => void }) 
                     }
                     const response = await fetch("/api/upload", {
                         method: "DELETE",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ id, url: downloadURL, clientPayload: idToken }),
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${idToken}`,
+                        },
+                        body: JSON.stringify({ id, url: downloadURL }),
                     });
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || "Failed to permanently delete resource");

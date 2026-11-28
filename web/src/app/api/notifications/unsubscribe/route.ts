@@ -1,20 +1,29 @@
 import { NextResponse } from "next/server";
-import { getAdminAuth, getAdminDb, getAdminApp } from "@/lib/firebase-admin";
+import { getAdminApp, getAdminDb } from "@/lib/firebase-admin";
+import { ALLOWED_BRANCH_SET, verifyAuthenticatedUser } from "@/lib/api-auth";
 import * as admin from "firebase-admin";
 
 export async function POST(request: Request) {
     try {
-        const authHeader = request.headers.get("authorization");
-        if (!authHeader?.startsWith("Bearer ")) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
-        const userToken = authHeader.split(" ")[1];
-        const decodedToken = await getAdminAuth().verifyIdToken(userToken);
-        const uid = decodedToken.uid;
+        const authResult = await verifyAuthenticatedUser(request);
+        if (authResult.errorResponse) return authResult.errorResponse;
+        const { uid } = authResult.context;
 
-        const { token } = await request.json();
-        if (!token) {
-            return NextResponse.json({ error: "Missing registration token" }, { status: 400 });
+        let payload: unknown;
+        try {
+            payload = await request.json();
+        } catch {
+            return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+        }
+
+        const { token } = (payload || {}) as Record<string, unknown>;
+        if (
+            typeof token !== "string" ||
+            token.trim().length < 20 ||
+            token.length > 4096 ||
+            /\s/.test(token)
+        ) {
+            return NextResponse.json({ error: "Invalid registration token" }, { status: 400 });
         }
 
         const adminDb = getAdminDb();
@@ -22,7 +31,7 @@ export async function POST(request: Request) {
         const messaging = admin.messaging(app);
 
         // Sanitize token for doc ID lookup
-        const tokenDocId = token.replace(/[^a-zA-Z0-9-_]/g, '_');
+        const tokenDocId = token.replace(/[^a-zA-Z0-9-_]/g, "_");
         const tokenRef = adminDb.collection("users").doc(uid).collection("fcm_tokens").doc(tokenDocId);
 
         const docSnap = await tokenRef.get();
@@ -33,7 +42,7 @@ export async function POST(request: Request) {
             // Unsubscribe from FCM topics
             try {
                 await messaging.unsubscribeFromTopic(token, "global");
-                if (branch) {
+                if (typeof branch === "string" && ALLOWED_BRANCH_SET.has(branch)) {
                     await messaging.unsubscribeFromTopic(token, `branch_${branch}`);
                 }
             } catch (err) {
@@ -47,7 +56,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: true });
     } catch (error: unknown) {
         console.error("FCM Unsubscription Error:", error);
-        const errMsg = error instanceof Error ? error.message : "Failed to unsubscribe";
-        return NextResponse.json({ error: errMsg }, { status: 500 });
+        return NextResponse.json({ error: "Failed to unsubscribe" }, { status: 500 });
     }
 }

@@ -2,6 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
  
+    function isEmailVerified() {
+      return request.auth != null &&
+             (request.auth.token.email_verified == true ||
+              request.auth.token.firebase.sign_in_provider == "google.com");
+    }
+
+    function isNotBanned() {
+      return request.auth != null &&
+             (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+              !("status" in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != "banned");
+    }
+
     // Helper function to check if user is the root admin OR a promoted admin
     // This allows users marked as "admin" in the Firestore users collection to actually manage content
     function isAdmin() {
@@ -10,16 +23,17 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
              
       let isDbAdmin = request.auth != null && 
+             isEmailVerified() &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin";
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin" &&
+             isNotBanned();
              
       return isRoot || isDbAdmin;
     }
 
-    // Is a logged-in student (must be email verified)
+    // Is a logged-in student (must be email verified and not banned)
     function isStudent() {
-      return request.auth != null && 
-             (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == "google.com");
+      return isEmailVerified() && isNotBanned();
     }
 
     // ==== ADMIN ACCESS ====
@@ -58,14 +72,26 @@ service cloud.firestore {
     }
     
     match /users/{userId} {
-      // Users can manage their own profile
+      // Users can read their own profile (even if banned, so the client can detect status and sign out cleanly)
       allow read: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null && request.auth.uid == userId 
+      allow create: if request.auth != null && request.auth.uid == userId
+                    && isEmailVerified()
+                    && request.resource.data.uid == userId
+                    && (!("status" in request.resource.data) || request.resource.data.status == "active")
                     && (request.resource.data.role == "user" || 
-                       (request.resource.data.role == "admin" && request.auth.token.email == "sarkarpabitra1510@gmail.com"));
-      // Prevent users from changing their own role or sensitive fields
-      allow update: if request.auth != null && request.auth.uid == userId 
-                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'email', 'uid']));
+                       (request.resource.data.role == "admin" &&
+                        request.auth.token.email == "sarkarpabitra1510@gmail.com" &&
+                        request.auth.token.email_verified == true));
+      // Prevent users from changing role, status, email, uid, createdAt, or arbitrary fields
+      allow update: if request.auth != null && request.auth.uid == userId
+                    && isEmailVerified()
+                    && isNotBanned()
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'email', 'uid', 'status', 'createdAt']))
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['branch', 'pushEnabled', 'lastLogin'])
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['branch']) ||
+                        request.resource.data.branch in ['CSE', 'IT', 'ECE', 'ME', 'EE', 'CE'])
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['pushEnabled']) ||
+                        request.resource.data.pushEnabled is bool);
     }
   }
 }

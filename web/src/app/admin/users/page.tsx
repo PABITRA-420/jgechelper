@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { collection, getDocs, doc, updateDoc, deleteDoc } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Shield, ShieldAlert, User as UserIcon, Search, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -64,18 +64,31 @@ export default function AdminUsersPage() {
 
     const performToggleStatus = async (userId: string, currentStatus: CustomUser["status"]) => {
         closeModal();
+        if (!currentUser) return;
 
         setUpdating(userId);
         try {
             const newStatus = currentStatus === "banned" ? "active" : "banned";
-            await updateDoc(doc(db, "users", userId), { status: newStatus });
+            const idToken = await currentUser.getIdToken(true);
+            const response = await fetch("/api/admin/users", {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ action: "setStatus", userId, status: newStatus }),
+            });
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || "Failed to update user status.");
+            }
             setUsers((prev) =>
                 prev.map((u) => (u.id === userId ? { ...u, status: newStatus } : u))
             );
             toast.success(`User successfully ${newStatus === 'banned' ? 'banned' : 'unbanned'}.`);
         } catch (error) {
             console.error("Error updating status:", error);
-            toast.error("Failed to update user status.");
+            toast.error(error instanceof Error ? error.message : "Failed to update user status.");
         } finally {
             setUpdating(null);
         }
@@ -95,18 +108,31 @@ export default function AdminUsersPage() {
 
     const performToggleRole = async (userId: string, currentRole: CustomUser["role"]) => {
         closeModal();
+        if (!currentUser) return;
 
         setUpdating(userId);
         try {
             const newRole = currentRole === "admin" ? "user" : "admin";
-            await updateDoc(doc(db, "users", userId), { role: newRole });
+            const idToken = await currentUser.getIdToken(true);
+            const response = await fetch("/api/admin/users", {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ action: "setRole", userId, role: newRole }),
+            });
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || "Failed to update user role.");
+            }
             setUsers((prev) =>
                 prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
             );
             toast.success(`User role updated to ${newRole}.`);
         } catch (error) {
             console.error("Error updating role:", error);
-            toast.error("Failed to update user role.");
+            toast.error(error instanceof Error ? error.message : "Failed to update user role.");
         } finally {
             setUpdating(null);
         }
@@ -124,15 +150,28 @@ export default function AdminUsersPage() {
 
     const performDeleteUser = async (userId: string) => {
         closeModal();
+        if (!currentUser) return;
 
         setUpdating(userId);
         try {
-            await deleteDoc(doc(db, "users", userId));
+            const idToken = await currentUser.getIdToken(true);
+            const response = await fetch("/api/admin/users", {
+                method: "DELETE",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ userId }),
+            });
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.error || "Failed to delete user.");
+            }
             setUsers((prev) => prev.filter((u) => u.id !== userId));
             toast.success("User successfully deleted from database.");
         } catch (error) {
             console.error("Error deleting user:", error);
-            toast.error("Failed to delete user.");
+            toast.error(error instanceof Error ? error.message : "Failed to delete user.");
         } finally {
             setUpdating(null);
         }

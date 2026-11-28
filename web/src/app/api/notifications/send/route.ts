@@ -1,71 +1,109 @@
 import { NextResponse } from "next/server";
-import { getAdminAuth, getAdminDb, getAdminApp } from "@/lib/firebase-admin";
+import { getAdminApp, getAdminDb } from "@/lib/firebase-admin";
+import { ALLOWED_BRANCH_SET, isSafeNotificationLink, verifyAuthenticatedUser } from "@/lib/api-auth";
 import * as admin from "firebase-admin";
+
+function isAllowedTopic(topic: unknown): topic is string {
+    if (typeof topic !== "string") return false;
+    if (topic === "global") return true;
+    if (topic.startsWith("branch_")) {
+        return ALLOWED_BRANCH_SET.has(topic.slice(7));
+    }
+    return false;
+}
 
 export async function POST(request: Request) {
     try {
-        const authHeader = request.headers.get("authorization");
-        if (!authHeader?.startsWith("Bearer ")) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
-        const userToken = authHeader.split(" ")[1];
-        const decodedToken = await getAdminAuth().verifyIdToken(userToken);
-        const uid = decodedToken.uid;
+        const authResult = await verifyAuthenticatedUser(request, { requireAdmin: true });
+        if (authResult.errorResponse) return authResult.errorResponse;
+        const { uid, userData } = authResult.context;
 
-        // Verify Admin role in Firestore
-        const adminDb = getAdminDb();
-        const userDoc = await adminDb.collection("users").doc(uid).get();
-        if (!userDoc.exists || userDoc.data()?.role !== "admin") {
-            return NextResponse.json({ error: "Forbidden: Admins only" }, { status: 403 });
+        let bodyPayload: unknown;
+        try {
+            bodyPayload = await request.json();
+        } catch {
+            return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
         }
 
-        const { title, body, topic, topics, link } = await request.json();
-        if (!title || !body) {
+        const { title, body, topic, topics, link } = (bodyPayload || {}) as Record<string, unknown>;
+        if (typeof title !== "string" || typeof body !== "string" || !title.trim() || !body.trim()) {
             return NextResponse.json({ error: "Title and body are required" }, { status: 400 });
         }
 
+        const cleanTitle = title.trim();
+        const cleanBody = body.trim();
+        if (cleanTitle.length > 200 || cleanBody.length > 1000) {
+            return NextResponse.json({ error: "Title or body exceeds allowed length" }, { status: 400 });
+        }
+
+        let cleanLink: string | null = null;
+        if (link !== undefined && link !== null && link !== "") {
+            if (!isSafeNotificationLink(link)) {
+                return NextResponse.json({ error: "Invalid notification link" }, { status: 400 });
+            }
+            cleanLink = link.trim();
+        }
+
+        let targetTopics: string[] = [];
+        let isBatchTopics = false;
+        if (Array.isArray(topics) && topics.length > 0) {
+            if (!topics.every(isAllowedTopic)) {
+                return NextResponse.json({ error: "Invalid target topic" }, { status: 400 });
+            }
+            targetTopics = Array.from(new Set(topics));
+            isBatchTopics = true;
+        } else if (topic !== undefined && topic !== null) {
+            if (!isAllowedTopic(topic)) {
+                return NextResponse.json({ error: "Invalid target topic" }, { status: 400 });
+            }
+            targetTopics = [topic];
+        } else {
+            return NextResponse.json({ error: "Target topic or topics array required" }, { status: 400 });
+        }
+
+        const adminDb = getAdminDb();
         const app = getAdminApp();
         const messaging = admin.messaging(app);
 
         // Keep a record of the sent announcement in Firestore for audit log
         await adminDb.collection("announcements").add({
-            title,
-            body,
-            topic: topic || null,
-            topics: topics || null,
-            link: link || null,
+            title: cleanTitle,
+            body: cleanBody,
+            topic: !isBatchTopics ? targetTopics[0] : null,
+            topics: isBatchTopics ? targetTopics : null,
+            link: cleanLink,
             sentBy: uid,
-            sentByName: userDoc.data()?.displayName || "Admin",
+            sentByName: userData?.displayName || "Admin",
             sentAt: admin.firestore.FieldValue.serverTimestamp(),
         });
 
-        // Auto-prune announcements if there are more than 15
+        // Auto-prune announcements beyond the most recent 15
         try {
-            const announcementsSnap = await adminDb.collection("announcements")
+            const overflowSnap = await adminDb
+                .collection("announcements")
                 .orderBy("sentAt", "desc")
+                .offset(15)
+                .limit(50)
                 .get();
-            
-            if (announcementsSnap.size > 15) {
+
+            if (!overflowSnap.empty) {
                 const batch = adminDb.batch();
-                // Get all announcements after the 15th one
-                const docsToDelete = announcementsSnap.docs.slice(15);
-                docsToDelete.forEach((doc) => {
+                overflowSnap.docs.forEach((doc) => {
                     batch.delete(doc.ref);
                 });
                 await batch.commit();
             }
         } catch (pruneErr) {
             console.error("FCM Send Announcement Prune Error:", pruneErr);
-            // Non-blocking, continue execution even if pruning logs fails
         }
 
         // Send push notifications
-        if (Array.isArray(topics) && topics.length > 0) {
-            const sendPromises = topics.map(async (t) => {
+        if (isBatchTopics) {
+            const sendPromises = targetTopics.map(async (t) => {
                 try {
                     return await messaging.send({
-                        notification: { title, body },
-                        data: link ? { link } : {},
+                        notification: { title: cleanTitle, body: cleanBody },
+                        data: cleanLink ? { link: cleanLink } : {},
                         topic: t,
                     });
                 } catch (err) {
@@ -74,20 +112,17 @@ export async function POST(request: Request) {
                 }
             });
             await Promise.all(sendPromises);
-        } else if (topic) {
-            await messaging.send({
-                notification: { title, body },
-                data: link ? { link } : {},
-                topic,
-            });
         } else {
-            return NextResponse.json({ error: "Target topic or topics array required" }, { status: 400 });
+            await messaging.send({
+                notification: { title: cleanTitle, body: cleanBody },
+                data: cleanLink ? { link: cleanLink } : {},
+                topic: targetTopics[0],
+            });
         }
 
         return NextResponse.json({ success: true });
     } catch (error: unknown) {
         console.error("FCM Send Notification Error:", error);
-        const errMsg = error instanceof Error ? error.message : "Failed to send notification";
-        return NextResponse.json({ error: errMsg }, { status: 500 });
+        return NextResponse.json({ error: "Failed to send notification" }, { status: 500 });
     }
 }
