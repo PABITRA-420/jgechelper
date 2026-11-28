@@ -1,43 +1,60 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { del } from '@vercel/blob';
 import { NextResponse } from 'next/server';
-import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
+import { getAdminDb } from '@/lib/firebase-admin';
+import { verifyAuthenticatedUser } from '@/lib/api-auth';
+
+const ALLOWED_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png', '.webp']);
+
+function isValidUploadPathname(pathname: string): boolean {
+    if (!pathname || pathname.length > 255) return false;
+    if (pathname.includes('..') || pathname.includes('\\') || /[\0\r\n]/.test(pathname)) {
+        return false;
+    }
+    const dotIdx = pathname.lastIndexOf('.');
+    if (dotIdx === -1) return false;
+    const ext = pathname.slice(dotIdx).toLowerCase();
+    return ALLOWED_EXTENSIONS.has(ext);
+}
+
+function isVercelBlobUrl(rawUrl: string): boolean {
+    try {
+        const parsed = new URL(rawUrl);
+        return (
+            parsed.protocol === 'https:' &&
+            (parsed.hostname.endsWith('.blob.vercel-storage.com') ||
+                parsed.hostname === 'blob.vercel-storage.com')
+        );
+    } catch {
+        return false;
+    }
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
-    const body = (await request.json()) as HandleUploadBody;
+    let body: HandleUploadBody;
+    try {
+        body = (await request.json()) as HandleUploadBody;
+    } catch {
+        return NextResponse.json({ error: 'Invalid upload request' }, { status: 400 });
+    }
 
     try {
         const jsonResponse = await handleUpload({
             body,
             request,
             onBeforeGenerateToken: async (pathname, clientPayload) => {
-                // We use clientPayload to decode the JWT token securely from the frontend
-                try {
-                    const adminAuth = getAdminAuth();
-                    const adminDb = getAdminDb();
+                const authResult = await verifyAuthenticatedUser(request, {
+                    requireAdmin: true,
+                    fallbackToken: clientPayload,
+                });
+                if (authResult.errorResponse) {
+                    throw new Error(
+                        authResult.errorResponse.status === 403 ? 'Forbidden' : 'Unauthorized'
+                    );
+                }
 
-                    if (!clientPayload) {
-                        throw new Error("clientPayload (Auth Token) is missing or empty.");
-                    }
-
-                    const decodedToken = await adminAuth.verifyIdToken(clientPayload);
-                    const uid = decodedToken.uid;
-
-                    const userDoc = await adminDb.collection("users").doc(uid).get();
-                    const userData = userDoc.data();
-
-                    if (!userData) {
-                        throw new Error("User document not found in Firestore.");
-                    }
-
-                    if (userData.role !== "admin") {
-                        throw new Error(`Unauthorized: user role is '${userData.role}'`);
-                    }
-                } catch (err: unknown) {
-                    console.error("Auth check failed in onBeforeGenerateToken:", err);
-                    const errorMessage = err instanceof Error ? err.message : "Unknown auth error";
-                    // Append actual error message so it propagates to frontend & logs
-                    throw new Error(`Unauthorized: ${errorMessage}`);
+                if (!isValidUploadPathname(pathname)) {
+                    throw new Error('Invalid file name or extension');
                 }
 
                 return {
@@ -47,61 +64,96 @@ export async function POST(request: Request): Promise<NextResponse> {
                         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                         'image/jpeg',
                         'image/png',
-                        'image/webp'
+                        'image/webp',
                     ],
-                    tokenPayload: JSON.stringify({}),
+                    addRandomSuffix: true,
+                    tokenPayload: JSON.stringify({ uid: authResult.context.uid }),
                     // Limit upload size to 20MB to prevent storage quota abuse
                     maximumSizeInBytes: 20 * 1024 * 1024,
                 };
             },
-            onUploadCompleted: async ({ blob, tokenPayload }) => {
+            onUploadCompleted: async () => {
                 // Upload completed successfully
             },
         });
         return NextResponse.json(jsonResponse);
-
     } catch (error: unknown) {
         console.error('Error uploading to Vercel Blob:', error);
-        const errorMessage = error instanceof Error ? error.message : "Unknown error";
-        const status = errorMessage.includes('Unauthorized') ? 401 : 400;
-        return NextResponse.json(
-            { error: errorMessage },
-            { status }
-        );
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'Unauthorized') {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        if (message === 'Forbidden') {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
+        if (message === 'Invalid file name or extension') {
+            return NextResponse.json({ error: 'Invalid file name or extension' }, { status: 400 });
+        }
+        return NextResponse.json({ error: 'Upload failed' }, { status: 400 });
     }
 }
 
 export async function DELETE(request: Request): Promise<NextResponse> {
     try {
-        const body = await request.json();
-        const { url, id, clientPayload } = body;
+        let body: unknown;
+        try {
+            body = await request.json();
+        } catch {
+            return NextResponse.json({ error: 'Invalid request payload' }, { status: 400 });
+        }
 
-        if (!clientPayload) throw new Error("Missing auth token");
+        const { url, id, clientPayload } = (body || {}) as Record<string, unknown>;
+        const authResult = await verifyAuthenticatedUser(request, {
+            requireAdmin: true,
+            fallbackToken: typeof clientPayload === 'string' ? clientPayload : null,
+        });
+        if (authResult.errorResponse) return authResult.errorResponse;
 
-        const adminAuth = getAdminAuth();
+        const targetId = typeof id === 'string' && id.trim() ? id.trim() : null;
+        const targetUrl = typeof url === 'string' && url.trim() ? url.trim() : null;
+
+        if (!targetId && !targetUrl) {
+            return NextResponse.json({ error: 'Resource id or url is required' }, { status: 400 });
+        }
+
+        if (targetId && (targetId.includes('/') || targetId === '.' || targetId === '..')) {
+            return NextResponse.json({ error: 'Invalid resource id' }, { status: 400 });
+        }
+
         const adminDb = getAdminDb();
 
-        const decodedToken = await adminAuth.verifyIdToken(clientPayload);
-        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
-        if (userDoc.data()?.role !== "admin") {
-            throw new Error("Unauthorized");
+        if (targetId) {
+            const docSnap = await adminDb.collection('resources').doc(targetId).get();
+            if (docSnap.exists && targetUrl) {
+                const storedUrl = docSnap.data()?.downloadURL;
+                if (typeof storedUrl === 'string' && storedUrl !== targetUrl) {
+                    return NextResponse.json({ error: 'Resource URL mismatch' }, { status: 400 });
+                }
+            }
         }
 
-        // Delete the physical file from Vercel Serverless storage
-        if (url) {
-            await del(url);
+        if (targetUrl) {
+            let parsed: URL;
+            try {
+                parsed = new URL(targetUrl);
+            } catch {
+                return NextResponse.json({ error: 'Invalid file URL' }, { status: 400 });
+            }
+            if (parsed.protocol !== 'https:') {
+                return NextResponse.json({ error: 'Invalid file URL protocol' }, { status: 400 });
+            }
+            if (isVercelBlobUrl(targetUrl)) {
+                await del(targetUrl);
+            }
         }
 
-        // Wipe the Firestore document entirely
-        if (id) {
-            await adminDb.collection("resources").doc(id).delete();
+        if (targetId) {
+            await adminDb.collection('resources').doc(targetId).delete();
         }
 
         return NextResponse.json({ success: true });
     } catch (error: unknown) {
         console.error('Error during hard delete:', error);
-        const errorMessage = error instanceof Error ? error.message : "Unknown error";
-        const status = errorMessage.includes('Unauthorized') ? 401 : 400;
-        return NextResponse.json({ error: errorMessage }, { status });
+        return NextResponse.json({ error: 'Failed to delete resource' }, { status: 500 });
     }
 }

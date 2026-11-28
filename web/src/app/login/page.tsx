@@ -47,6 +47,8 @@ export default function LoginPage() {
                 setError("Sign in popup was closed before completion.");
             } else if (err.code === 'auth/unauthorized-domain') {
                 setError("Domain not authorized in Firebase Console.");
+            } else if (err.code === 'auth/user-disabled') {
+                setError("Your account has been suspended. Please contact support.");
             } else {
                 setError("Google Sign In failed. Please try again.");
             }
@@ -62,8 +64,10 @@ export default function LoginPage() {
         } catch (error: unknown) {
             console.error(error);
             const err = error as { code?: string };
-            if (err.code === "auth/invalid-credential" || err.code === "auth/user-not-found") {
-                setError("Account not found. Please make sure you have registered first!");
+            if (err.code === "auth/user-disabled") {
+                setError("Your account has been suspended. Please contact support.");
+            } else if (err.code === "auth/too-many-requests") {
+                setError("Too many failed attempts. Please try again later.");
             } else {
                 setError("Invalid email or password. Please try again.");
             }
@@ -88,7 +92,12 @@ export default function LoginPage() {
             console.error(error);
             const err = error as { code?: string };
             if (err.code === 'auth/user-not-found') {
-                setError("No account found with this email.");
+                // Prevent email enumeration by returning the same confirmation state
+                setResetSuccess(true);
+            } else if (err.code === 'auth/invalid-email') {
+                setError("Please enter a valid email address.");
+            } else if (err.code === 'auth/too-many-requests') {
+                setError("Too many requests. Please try again later.");
             } else {
                 setError("Failed to send reset email.");
             }
@@ -143,7 +152,7 @@ export default function LoginPage() {
                         </div>
 
                         {error && <p className="text-sm text-red-500">{error}</p>}
-                        {resetSuccess && <p className="text-sm text-green-500">Password reset email sent! Please check your inbox.</p>}
+                        {resetSuccess && <p className="text-sm text-green-500">If an account exists for this email, a password reset link has been sent. Please check your inbox.</p>}
 
                         <button
                             type="submit"

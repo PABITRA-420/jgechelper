@@ -41,3 +41,59 @@ export function getRelativeTimeFromMs(timestampMs: number): string {
     if (days < 30) return `${Math.floor(days / 7)}w ago`;
     return ""; // fallback: show formatted date only
 }
+
+/**
+ * Validates that a URL uses an allowed http(s) protocol (rejecting javascript:, data:, etc.).
+ * Returns the trimmed safe URL or null if invalid.
+ */
+export function getSafeHttpUrl(rawUrl?: string | null): string | null {
+    if (typeof rawUrl !== "string") return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || /[\r\n\t\0]/.test(trimmed)) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === "https:") return parsed.href;
+        if (
+            parsed.protocol === "http:" &&
+            (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+        ) {
+            return parsed.href;
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Validates an email address before constructing a mailto: URI.
+ */
+export function getSafeMailtoHref(rawEmail?: string | null): string | null {
+    if (typeof rawEmail !== "string") return null;
+    const trimmed = rawEmail.trim();
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(trimmed)) return null;
+    return `mailto:${trimmed}`;
+}
+
+/**
+ * Enforces consistent password strength rules across registration and reset flows.
+ * Returns null if valid, or a user-facing validation error string.
+ */
+export function validatePasswordStrength(password: string): string | null {
+    if (password.length < 10) {
+        return "Password must be at least 10 characters long.";
+    }
+    if (!/[A-Z]/.test(password)) {
+        return "Password must contain at least one uppercase letter.";
+    }
+    if (!/[a-z]/.test(password)) {
+        return "Password must contain at least one lowercase letter.";
+    }
+    if (!/[0-9]/.test(password)) {
+        return "Password must contain at least one number.";
+    }
+    if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+        return "Password must contain at least one special character.";
+    }
+    return null;
+}

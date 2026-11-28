@@ -6,6 +6,7 @@ import { applyActionCode, verifyPasswordResetCode, confirmPasswordReset } from "
 import { auth } from "@/lib/firebase";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, XCircle } from "lucide-react";
+import { validatePasswordStrength } from "@/lib/utils";
 
 function AuthActionContent() {
     const searchParams = useSearchParams();
@@ -17,6 +18,7 @@ function AuthActionContent() {
     const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
     const [message, setMessage] = useState("Verifying your request...");
     const [newPassword, setNewPassword] = useState("");
+    const [formError, setFormError] = useState<string | null>(null);
     const [isResetting, setIsResetting] = useState(false);
     const [emailForReset, setEmailForReset] = useState("");
 
@@ -66,10 +68,11 @@ function AuthActionContent() {
 
     const handlePasswordReset = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
 
-        if (newPassword.length < 10) {
-            setStatus("error");
-            setMessage("Password must be at least 10 characters long.");
+        const passwordError = validatePasswordStrength(newPassword);
+        if (passwordError) {
+            setFormError(passwordError);
             return;
         }
 
@@ -86,9 +89,20 @@ function AuthActionContent() {
         } catch (error: unknown) {
             console.error(error);
             setIsResetting(false);
+            const err = error as { code?: string };
+            if (err.code === "auth/weak-password") {
+                setStatus("success");
+                setFormError("Password does not meet security requirements.");
+                return;
+            }
             setStatus("error");
-            const err = error as { message?: string };
-            setMessage(err.message || "Failed to reset password.");
+            if (err.code === "auth/expired-action-code") {
+                setMessage("The reset link has expired. Please request a new one.");
+            } else if (err.code === "auth/invalid-action-code") {
+                setMessage("The reset link is invalid or has already been used.");
+            } else {
+                setMessage("Failed to reset password. Please request a new link.");
+            }
         }
     };
 
@@ -134,10 +148,11 @@ function AuthActionContent() {
                                 placeholder="••••••••"
                                 className="w-full rounded-lg border border-input bg-background/50 px-4 py-2 text-foreground placeholder:text-muted-foreground focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                 value={newPassword}
-                                onChange={(e) => setNewPassword(e.target.value)}
+                                onChange={(e) => { setNewPassword(e.target.value); if (formError) setFormError(null); }}
                                 required
                             />
                         </div>
+                        {formError && <p className="text-sm text-red-500">{formError}</p>}
                         <button
                             type="submit"
                             disabled={isResetting}

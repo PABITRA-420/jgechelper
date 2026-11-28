@@ -8,7 +8,7 @@ import { Eye, EyeOff, Trash2, FileText, ExternalLink, Edit2, ArrowUp, ArrowDown,
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ConfirmModal";
-import { getRelativeTime } from "@/lib/utils";
+import { getRelativeTime, getSafeHttpUrl } from "@/lib/utils";
 
 type ResourceType = {
     id: string;
@@ -160,8 +160,11 @@ function ResourceList({ onEdit }: { onEdit: (resource: ResourceType) => void }) 
                     }
                     const response = await fetch("/api/upload", {
                         method: "DELETE",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ id, url: downloadURL, clientPayload: idToken }),
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${idToken}`,
+                        },
+                        body: JSON.stringify({ id, url: downloadURL }),
                     });
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || "Failed to permanently delete resource");
@@ -345,9 +348,11 @@ function ResourceList({ onEdit }: { onEdit: (resource: ResourceType) => void }) 
                             <button onClick={() => onEdit(resource)} className="rounded p-2 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/10" title="Edit Resource">
                                 <Edit2 className="h-4 w-4" />
                             </button>
-                            <a href={resource.downloadURL} target="_blank" rel="noopener noreferrer" className="rounded p-2 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100" title="View/Download">
-                                <ExternalLink className="h-4 w-4" />
-                            </a>
+                            {getSafeHttpUrl(resource.downloadURL) && (
+                                <a href={getSafeHttpUrl(resource.downloadURL)!} target="_blank" rel="noopener noreferrer" className="rounded p-2 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100" title="View/Download">
+                                    <ExternalLink className="h-4 w-4" />
+                                </a>
+                            )}
 
                             {!viewTrash && (
                                 <button

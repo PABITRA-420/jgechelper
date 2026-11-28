@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { Send, Trash2, Eye, EyeOff, Edit2, X, FileText, UploadCloud, RotateCcw, Archive, Search } from "lucide-react";
 import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { upload } from "@vercel/blob/client";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -88,21 +89,27 @@ function NoticeForm({ editingNotice, onClearEdit }: { editingNotice: EditNoticeT
             let attachmentName = existingAttachment.name;
 
             if (file) {
-                // Upload File to Vercel Blob via Next.js API
-                const uploadResponse = await fetch(`/api/upload?filename=${encodeURIComponent(file.name)}`, {
-                    method: "POST",
-                    body: file,
-                    headers: {
-                        'x-upload-secret': process.env.NEXT_PUBLIC_UPLOAD_SECRET || '',
-                    },
-                });
-
-                if (!uploadResponse.ok) {
-                    const errorData = await uploadResponse.json();
-                    throw new Error(errorData.error || "Failed to upload file");
+                if (file.size > 20 * 1024 * 1024) {
+                    toast.error("File too large. Maximum allowed size is 20 MB.");
+                    setPosting(false);
+                    return;
                 }
 
-                const blob = await uploadResponse.json();
+                const idToken = user ? await user.getIdToken(true) : "";
+                if (!idToken) {
+                    toast.error("Security error: Could not retrieve fresh token. Please refresh.");
+                    setPosting(false);
+                    return;
+                }
+
+                // Upload File to Vercel Blob via authenticated client upload handler
+                const blob = await upload(file.name, file, {
+                    access: "public",
+                    handleUploadUrl: "/api/upload",
+                    headers: {
+                        Authorization: `Bearer ${idToken}`,
+                    },
+                });
                 attachmentUrl = blob.url;
                 attachmentName = file.name;
             }
@@ -380,8 +387,11 @@ function NoticeList({ onEdit }: { onEdit: (notice: EditNoticeType) => void }) {
                             }
                             await fetch("/api/upload", {
                                 method: "DELETE",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ url: attachmentUrl, clientPayload: idToken }),
+                                headers: {
+                                    "Content-Type": "application/json",
+                                    Authorization: `Bearer ${idToken}`,
+                                },
+                                body: JSON.stringify({ url: attachmentUrl }),
                             });
                         } catch {
                             // Non-critical: continue with doc deletion even if blob delete fails
