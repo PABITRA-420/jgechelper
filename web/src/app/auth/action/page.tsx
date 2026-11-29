@@ -6,7 +6,7 @@ import { applyActionCode, verifyPasswordResetCode, confirmPasswordReset } from "
 import { auth } from "@/lib/firebase";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, XCircle } from "lucide-react";
-import { validatePasswordStrength } from "@/lib/utils";
+import { isExpectedAuthError, validatePasswordStrength } from "@/lib/utils";
 
 function AuthActionContent() {
     const searchParams = useSearchParams();
@@ -48,7 +48,9 @@ function AuthActionContent() {
                     setMessage("Unknown action mode.");
                 }
             } catch (error: unknown) {
-                console.error("Action failed:", error);
+                if (!isExpectedAuthError(error)) {
+                    console.warn("Action failed:", error);
+                }
                 setStatus("error");
                 const err = error as { code?: string; message?: string };
 
@@ -87,7 +89,9 @@ function AuthActionContent() {
             // Change mode effectively to prevent form showing again
             router.replace("/auth/action?mode=resetComplete", { scroll: false });
         } catch (error: unknown) {
-            console.error(error);
+            if (!isExpectedAuthError(error)) {
+                console.warn("Password reset action failed:", error);
+            }
             setIsResetting(false);
             const err = error as { code?: string };
             if (err.code === "auth/weak-password") {

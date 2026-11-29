@@ -76,26 +76,106 @@ export function getSafeMailtoHref(rawEmail?: string | null): string | null {
 }
 
 /**
+ * Checks whether a URL points to a previewable image format.
+ */
+export function isImageUrl(url?: string | null): boolean {
+    if (!url) return false;
+    const lower = url.toLowerCase().split("?")[0];
+    return (
+        lower.endsWith(".jpg") ||
+        lower.endsWith(".jpeg") ||
+        lower.endsWith(".png") ||
+        lower.endsWith(".webp") ||
+        lower.endsWith(".gif")
+    );
+}
+
+/**
+ * Checks whether a URL points to a file previewable in-app (PDF or image).
+ */
+export function isPreviewableUrl(url?: string | null): boolean {
+    if (!url) return false;
+    const lower = url.toLowerCase().split("?")[0];
+    return lower.endsWith(".pdf") || isImageUrl(url);
+}
+
+/**
+ * Shared password strength rules used by both validation and UI checklists.
+ */
+export const PASSWORD_RULES = [
+    {
+        id: "length",
+        label: "At least 10 characters",
+        test: (p: string) => p.length >= 10,
+        error: "Password must be at least 10 characters long.",
+    },
+    {
+        id: "upper",
+        label: "One uppercase letter (A-Z)",
+        test: (p: string) => /[A-Z]/.test(p),
+        error: "Password must contain at least one uppercase letter.",
+    },
+    {
+        id: "lower",
+        label: "One lowercase letter (a-z)",
+        test: (p: string) => /[a-z]/.test(p),
+        error: "Password must contain at least one lowercase letter.",
+    },
+    {
+        id: "number",
+        label: "One number (0-9)",
+        test: (p: string) => /[0-9]/.test(p),
+        error: "Password must contain at least one number.",
+    },
+    {
+        id: "special",
+        label: "One special character (!@#$...)",
+        test: (p: string) => /[!@#$%^&*(),.?":{}|<>]/.test(p),
+        error: "Password must contain at least one special character.",
+    },
+] as const;
+
+export function getPasswordRuleChecks(password: string) {
+    return PASSWORD_RULES.map((rule) => ({
+        id: rule.id,
+        label: rule.label,
+        met: rule.test(password),
+    }));
+}
+
+/**
  * Enforces consistent password strength rules across registration and reset flows.
  * Returns null if valid, or a user-facing validation error string.
  */
 export function validatePasswordStrength(password: string): string | null {
-    if (password.length < 10) {
-        return "Password must be at least 10 characters long.";
-    }
-    if (!/[A-Z]/.test(password)) {
-        return "Password must contain at least one uppercase letter.";
-    }
-    if (!/[a-z]/.test(password)) {
-        return "Password must contain at least one lowercase letter.";
-    }
-    if (!/[0-9]/.test(password)) {
-        return "Password must contain at least one number.";
-    }
-    if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
-        return "Password must contain at least one special character.";
-    }
-    return null;
+    const failed = PASSWORD_RULES.find((rule) => !rule.test(password));
+    return failed ? failed.error : null;
+}
+
+const EXPECTED_AUTH_ERROR_CODES = new Set([
+    "auth/invalid-credential",
+    "auth/wrong-password",
+    "auth/user-not-found",
+    "auth/invalid-email",
+    "auth/email-already-in-use",
+    "auth/email-not-verified",
+    "auth/weak-password",
+    "auth/too-many-requests",
+    "auth/user-disabled",
+    "auth/popup-closed-by-user",
+    "auth/cancelled-popup-request",
+    "auth/expired-action-code",
+    "auth/invalid-action-code",
+]);
+
+/**
+ * Identifies routine user-facing Firebase Auth errors (bad password, closed popup,
+ * rate limit, etc.) that are already shown in form alerts so they do not trigger
+ * Next.js dev error overlays via console.error.
+ */
+export function isExpectedAuthError(err: unknown): boolean {
+    const code = (err as { code?: unknown } | null)?.code;
+    return typeof code === "string" && EXPECTED_AUTH_ERROR_CODES.has(code);
 }
 
 let activeScrollLocks = 0;

@@ -4,12 +4,13 @@
 import { useState, useEffect, Suspense } from "react";
 import { Navbar } from "@/components/Navbar";
 import { ResourceCard } from "@/components/ResourceCard";
-import { Search, ChevronRight, BookOpen, Loader2, X, Home } from "lucide-react";
+import { Search, ChevronRight, BookOpen, Loader2, X, Home, Bookmark } from "lucide-react";
 import { collection, query, onSnapshot, where, limit } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { useBookmarks } from "@/lib/user-preferences";
 
 interface Resource {
     id: string;
@@ -61,7 +62,10 @@ function ResourcesContent() {
     const urlSearch = searchParams.get("search") || "";
 
     const [selectedType, setSelectedType] = useState<string>("All");
+    const [showSavedOnly, setShowSavedOnly] = useState(false);
+    const [showAllSaved, setShowAllSaved] = useState(false);
     const { user, role, loading: authLoading } = useAuth();
+    const { bookmarks } = useBookmarks(user?.uid);
     const [resources, setResources] = useState<Resource[]>([]);
     const [globalSearchResults, setGlobalSearchResults] = useState<Resource[]>([]);
     const [globalSearchLoading, setGlobalSearchLoading] = useState(false);
@@ -82,6 +86,7 @@ function ResourcesContent() {
     // Reset filters when view or branch/semester changes
     useEffect(() => {
         setSelectedType("All");
+        setShowSavedOnly(false);
         setSearchQuery(urlSearch);
     }, [view, selectedBranch, selectedSemester, urlSearch]);
 
@@ -174,8 +179,13 @@ function ResourcesContent() {
     const handleBranchSelect = (branchId: string) => router.push(`?view=semesters&branch=${branchId}`);
     const handleSemesterSelect = (semester: string) => router.push(`?view=resources&branch=${selectedBranch}&semester=${semester}`);
 
+    const bookmarkedIds = new Set(bookmarks.map((b) => b.id));
+    const savedInSemesterCount = resources.filter((r) => bookmarkedIds.has(r.id)).length;
+
     // Filtered resources
-    const typeFilteredResources = resources.filter((r) => selectedType === "All" || r.type === selectedType);
+    const typeFilteredResources = resources
+        .filter((r) => selectedType === "All" || r.type === selectedType)
+        .filter((r) => !showSavedOnly || bookmarkedIds.has(r.id));
     const filteredResources = typeFilteredResources.filter((r) =>
         (r.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
         (r.subject || "").toLowerCase().includes(searchQuery.toLowerCase())
@@ -290,35 +300,66 @@ function ResourcesContent() {
                                 )}
                             </motion.div>
                         ) : view === "branches" && (
-                            <motion.div
-                                key="branches"
-                                initial="hidden"
-                                animate="visible"
-                                exit={{ opacity: 0, y: -10 }}
-                                variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.06 } } }}
-                                className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-                            >
-                                {BRANCHES.map((branch) => (
-                                    <motion.button
-                                        key={branch.id}
-                                        variants={{ hidden: { opacity: 0, y: 16 }, visible: { opacity: 1, y: 0 } }}
-                                        transition={{ duration: 0.3, ease: "easeOut" }}
-                                        onClick={() => handleBranchSelect(branch.id)}
-                                        className="glass group relative flex flex-col items-center justify-center gap-4 rounded-2xl p-8 text-center transition-all hover:-translate-y-1 hover:shadow-xl dark:bg-zinc-900/50"
-                                    >
-                                        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-500/10 text-4xl shadow-inner dark:bg-blue-500/20">
-                                            {branch.icon}
+                            <div key="branches" className="space-y-10">
+                                {bookmarks.length > 0 && (
+                                    <section aria-label="Saved bookmarks" className="space-y-4">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <div className="flex items-center gap-2">
+                                                <Bookmark className="h-4 w-4 fill-amber-500 text-amber-500" />
+                                                <h2 className="text-lg font-semibold text-foreground">
+                                                    Saved Bookmarks
+                                                </h2>
+                                                <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                                                    {bookmarks.length}
+                                                </span>
+                                            </div>
+                                            {bookmarks.length > 4 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowAllSaved((v) => !v)}
+                                                    className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                                                >
+                                                    {showAllSaved ? "Show fewer" : `Show all (${bookmarks.length})`}
+                                                </button>
+                                            )}
                                         </div>
-                                        <div>
-                                            <h3 className="text-xl font-bold text-foreground">{branch.name}</h3>
-                                            <p className="text-sm font-medium text-muted-foreground">{branch.id}</p>
+                                        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                                            {(showAllSaved ? bookmarks : bookmarks.slice(0, 4)).map((bookmark) => (
+                                                <ResourceCard key={bookmark.id} resource={bookmark} />
+                                            ))}
                                         </div>
-                                        <div className="absolute right-4 top-4 opacity-0 transition-opacity group-hover:opacity-100">
-                                            <ChevronRight className="h-5 w-5 text-muted-foreground" />
-                                        </div>
-                                    </motion.button>
-                                ))}
-                            </motion.div>
+                                    </section>
+                                )}
+
+                                <motion.div
+                                    initial="hidden"
+                                    animate="visible"
+                                    exit={{ opacity: 0, y: -10 }}
+                                    variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.06 } } }}
+                                    className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                                >
+                                    {BRANCHES.map((branch) => (
+                                        <motion.button
+                                            key={branch.id}
+                                            variants={{ hidden: { opacity: 0, y: 16 }, visible: { opacity: 1, y: 0 } }}
+                                            transition={{ duration: 0.3, ease: "easeOut" }}
+                                            onClick={() => handleBranchSelect(branch.id)}
+                                            className="glass group relative flex flex-col items-center justify-center gap-4 rounded-2xl p-8 text-center transition-all hover:-translate-y-1 hover:shadow-xl dark:bg-zinc-900/50"
+                                        >
+                                            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-500/10 text-4xl shadow-inner dark:bg-blue-500/20">
+                                                {branch.icon}
+                                            </div>
+                                            <div>
+                                                <h3 className="text-xl font-bold text-foreground">{branch.name}</h3>
+                                                <p className="text-sm font-medium text-muted-foreground">{branch.id}</p>
+                                            </div>
+                                            <div className="absolute right-4 top-4 opacity-0 transition-opacity group-hover:opacity-100">
+                                                <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                                            </div>
+                                        </motion.button>
+                                    ))}
+                                </motion.div>
+                            </div>
                         )}
 
                         {/* STEP 2: SEMESTER SELECTION */}
@@ -364,7 +405,7 @@ function ResourcesContent() {
                             <motion.div key="resources" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }} className="space-y-6">
                                 {resources.length > 0 && (
                                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                        {/* Type filter tabs with count — improvements #4 #7 */}
+                                        {/* Type filter tabs + Saved bookmark filter */}
                                         <div className="flex flex-wrap gap-2">
                                             {TYPE_FILTERS.map((t) => (
                                                 <button
@@ -386,6 +427,28 @@ function ResourcesContent() {
                                                     )}
                                                 </button>
                                             ))}
+                                            <button
+                                                type="button"
+                                                aria-pressed={showSavedOnly}
+                                                onClick={() => setShowSavedOnly((v) => !v)}
+                                                className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                                                    showSavedOnly
+                                                        ? "bg-amber-500 text-white"
+                                                        : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
+                                                }`}
+                                            >
+                                                <Bookmark className={`h-3.5 w-3.5 ${showSavedOnly ? "fill-current" : ""}`} />
+                                                Saved
+                                                {savedInSemesterCount > 0 && (
+                                                    <span className={`rounded-full px-1.5 py-0 text-xs font-bold ${
+                                                        showSavedOnly
+                                                            ? "bg-white/25 text-white"
+                                                            : "bg-zinc-200 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-400"
+                                                    }`}>
+                                                        {savedInSemesterCount}
+                                                    </span>
+                                                )}
+                                            </button>
                                         </div>
 
                                         {/* Search with clear button — improvement #4 */}
@@ -438,12 +501,14 @@ function ResourcesContent() {
                                         <Search className="mb-3 h-10 w-10 text-zinc-300 dark:text-zinc-700" />
                                         <p className="font-medium text-foreground">No results found</p>
                                         <p className="mt-1 text-sm text-muted-foreground">
-                                            {searchQuery
-                                                ? `No ${selectedType === "All" ? "" : selectedType + " "}resources match "${searchQuery}"`
-                                                : `No ${selectedType} resources for this semester`}
+                                            {showSavedOnly && !searchQuery && selectedType === "All"
+                                                ? "No bookmarked resources in this semester"
+                                                : searchQuery
+                                                ? `No ${showSavedOnly ? "saved " : ""}${selectedType === "All" ? "" : selectedType + " "}resources match "${searchQuery}"`
+                                                : `No ${showSavedOnly ? "saved " : ""}${selectedType} resources for this semester`}
                                         </p>
                                         <button
-                                            onClick={() => { setSearchQuery(""); setSelectedType("All"); }}
+                                            onClick={() => { setSearchQuery(""); setSelectedType("All"); setShowSavedOnly(false); }}
                                             className="mt-4 rounded-lg border border-zinc-200 px-4 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
                                         >
                                             Clear filters

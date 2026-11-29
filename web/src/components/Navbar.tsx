@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { collection, query, orderBy, limit, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { acquireBodyScrollLock } from "@/lib/utils";
+import { useSeenNoticeIds } from "@/lib/user-preferences";
 
 export function Navbar() {
     const { user, role, loading, logout } = useAuth();
@@ -18,8 +19,9 @@ export function Navbar() {
     const profileMenuRef = useRef<HTMLDivElement>(null);
     const pathname = usePathname();
     const [hoveredPath, setHoveredPath] = useState<string | null>(null);
+    const seenNoticeIds = useSeenNoticeIds(user?.uid);
 
-    const [newNoticeCount, setNewNoticeCount] = useState(0);
+    const [recentNoticeIds, setRecentNoticeIds] = useState<string[]>([]);
 
     // Listen for new notices (< 24h old) — Feature #13
     useEffect(() => {
@@ -32,21 +34,24 @@ export function Navbar() {
 
         const unsubscribe = onSnapshot(q, (snapshot) => {
             const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-            let count = 0;
+            const ids: string[] = [];
             snapshot.docs.forEach((doc) => {
                 const data = doc.data();
                 if (data.visible === false) return;
                 if (data.isDeleted === true) return;
                 const createdAt = data.createdAt?.toMillis?.() || 0;
-                if (createdAt > oneDayAgo) count++;
+                if (createdAt > oneDayAgo) ids.push(doc.id);
             });
-            setNewNoticeCount(count);
+            setRecentNoticeIds(ids);
         });
 
         return () => unsubscribe();
     }, [user, role]);
 
-    const displayNoticeCount = user && role ? newNoticeCount : 0;
+    const displayNoticeCount =
+        user && role && pathname !== "/notices"
+            ? recentNoticeIds.filter((id) => !seenNoticeIds.has(id)).length
+            : 0;
 
     // Close desktop profile dropdown on outside click or Escape key
     useEffect(() => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { doc, getDoc } from "firebase/firestore";
+import { ArrowUpRight, Bell, X } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
@@ -12,6 +13,13 @@ import {
     subscribeForegroundMessages,
 } from "@/lib/notification-service";
 import { getSafeHttpUrl } from "@/lib/utils";
+
+interface ExtendedNotificationOptions extends NotificationOptions {
+    renotify?: boolean;
+    timestamp?: number;
+    vibrate?: number[];
+    actions?: Array<{ action: string; title: string; icon?: string }>;
+}
 
 function resolveSafeClientRoute(rawLink?: string): string | null {
     if (typeof rawLink !== "string") return null;
@@ -39,26 +47,89 @@ export default function NotificationListener() {
             if (!active) return;
 
             const title =
-                payload.notification?.title || payload.data?.title || "New Announcement";
+                payload.notification?.title || payload.data?.title || "JGECHelper Update";
             const body = payload.notification?.body || payload.data?.body || "";
             const targetLink = resolveSafeClientRoute(payload.data?.link);
+            const tag = payload.data?.tag || "jgechelper-announcement";
+            const parsedSentAt = Number(payload.data?.sentAt);
+            const timestamp =
+                Number.isFinite(parsedSentAt) && parsedSentAt > 0 ? parsedSentAt : Date.now();
 
-            toast.info(title, {
-                description: body || undefined,
-                duration: 8000,
-                action: targetLink
-                    ? {
-                          label: "View",
-                          onClick: () => {
-                              if (targetLink.startsWith("/")) {
-                                  router.push(targetLink);
-                              } else {
-                                  window.open(targetLink, "_blank", "noopener,noreferrer");
-                              }
-                          },
-                      }
-                    : undefined,
-            });
+            const openTarget = (toastId: string | number) => {
+                toast.dismiss(toastId);
+                if (!targetLink) return;
+                if (targetLink.startsWith("/")) {
+                    router.push(targetLink);
+                } else {
+                    window.open(targetLink, "_blank", "noopener,noreferrer");
+                }
+            };
+
+            toast.custom(
+                (t) => (
+                    <div
+                        role="status"
+                        className="relative w-full max-w-[380px] overflow-hidden rounded-2xl border border-zinc-200/80 bg-white/95 p-4 text-zinc-900 shadow-2xl shadow-blue-500/10 backdrop-blur-xl dark:border-zinc-800/90 dark:bg-zinc-900/95 dark:text-zinc-100"
+                    >
+                        <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400" />
+                        <div className="pointer-events-none -right-8 -top-8 absolute h-24 w-24 rounded-full bg-blue-500/10 blur-2xl" />
+
+                        <div className="relative flex items-start gap-3">
+                            <div className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-blue-500/20 bg-gradient-to-br from-blue-500/15 via-indigo-500/15 to-cyan-500/10 text-blue-600 dark:text-blue-400">
+                                <Bell className="h-4 w-4" />
+                                <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5">
+                                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-75" />
+                                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-500" />
+                                </span>
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">
+                                            JGECHelper
+                                        </span>
+                                        <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                                            Just now
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => toast.dismiss(t)}
+                                        aria-label="Dismiss notification"
+                                        className="rounded-lg p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+
+                                <p className="mt-1.5 text-sm font-semibold leading-snug text-zinc-900 dark:text-zinc-50">
+                                    {title}
+                                </p>
+                                {body && (
+                                    <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                                        {body}
+                                    </p>
+                                )}
+
+                                {targetLink && (
+                                    <div className="mt-3 flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => openTarget(t)}
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition-all hover:from-blue-500 hover:to-indigo-500 active:scale-[0.98]"
+                                        >
+                                            <span>View Update</span>
+                                            <ArrowUpRight className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                ),
+                { id: tag, duration: 8000 }
+            );
 
             // Also show a system notification if browser permission is granted
             if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
@@ -70,18 +141,26 @@ export default function NotificationListener() {
                                 r.active?.scriptURL.endsWith("/firebase-messaging-sw.js")
                             );
                             if (fcmReg) {
-                                await fcmReg.showNotification(title, {
+                                const options: ExtendedNotificationOptions = {
                                     body,
                                     icon: "/icon.png",
-                                    badge: "/icon.png",
+                                    badge: "/notification-badge.png",
+                                    tag,
+                                    renotify: true,
+                                    timestamp,
+                                    vibrate: [100, 50, 100],
+                                    actions: [{ action: "open", title: "View Update" }],
                                     data: targetLink ? { link: targetLink } : {},
-                                });
+                                };
+                                await fcmReg.showNotification(title, options);
                                 return;
                             }
                         }
                         new Notification(title, {
                             body,
                             icon: "/icon.png",
+                            badge: "/notification-badge.png",
+                            tag,
                         });
                     } catch {
                         // Toast already surfaced in-app; ignore browser notification errors

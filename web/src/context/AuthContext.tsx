@@ -29,6 +29,7 @@ interface AuthContextType {
     signInWithGoogle: () => Promise<void>;
     signInWithEmail: (email: string, pass: string) => Promise<void>;
     registerWithEmail: (name: string, email: string, pass: string) => Promise<void>;
+    resendVerificationEmail: (email: string, pass: string) => Promise<"sent" | "already_verified">;
     resetPassword: (email: string) => Promise<void>;
     setBranch: (branch: string) => Promise<void>;
     logout: () => Promise<void>;
@@ -61,15 +62,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const isEmailUser = currentUser.providerData.some(p => p.providerId === 'password');
                 const isVerified = isEmailUser ? currentUser.emailVerified : true;
 
-                setUser(currentUser);
-                setRole(null); // IMMEDIATE FIX: Clear any old role state while we fetch the new one from Firestore
-
-                // If not verified, we don't fetch role to prevent access to role-protected features
+                // If not verified, keep app state signed out to prevent access to role-protected features
                 if (isEmailUser && !isVerified) {
+                    setUser(null);
                     setRole(null);
+                    setUserBranch(null);
                     setLoading(false);
                     return;
                 }
+
+                setUser(currentUser);
+                setRole(null); // IMMEDIATE FIX: Clear any old role state while we fetch the new one from Firestore
 
                 try {
                     const userRef = doc(db, "users", currentUser.uid);
@@ -194,26 +197,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const signInWithGoogle = async () => {
         const provider = new GoogleAuthProvider();
-        try {
-            await signInWithPopup(auth, provider);
-        } catch (error) {
-            console.error("Error signing in with Google", error);
-            throw error;
-        }
+        await signInWithPopup(auth, provider);
     };
 
     const signInWithEmail = async (email: string, pass: string) => {
-        try {
-            const cred = await signInWithEmailAndPassword(auth, email, pass);
-            if (!cred.user.emailVerified) {
-                await signOut(auth);
-                throw { code: "auth/email-not-verified" };
-            }
-        } catch (error) {
-            console.error("Error signing in with Email", error);
-            throw error;
+        const cred = await signInWithEmailAndPassword(auth, email, pass);
+        if (!cred.user.emailVerified) {
+            await signOut(auth);
+            throw { code: "auth/email-not-verified" };
         }
-    }
+    };
 
     // Dynamic URL for action code settings based on environment
     const getActionCodeSettings = (): ActionCodeSettings => {
@@ -229,30 +222,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     const registerWithEmail = async (name: string, email: string, pass: string) => {
-        try {
-            // Save the name temporarily in localStorage before creating the user
-            localStorage.setItem("tempDisplayName", name);
-            const result = await createUserWithEmailAndPassword(auth, email, pass);
-            await updateProfile(result.user, { displayName: name });
-            await sendEmailVerification(result.user, getActionCodeSettings());
-            // Immediately sign out to prevent session hijacking before verification
-            await signOut(auth);
-            // Remove the manual setDoc here to avoid the race condition completely
-        } catch (error) {
-            console.error("Error registering", error);
-            throw error;
-        }
-    }
+        // Save the name temporarily in localStorage before creating the user
+        localStorage.setItem("tempDisplayName", name);
+        const result = await createUserWithEmailAndPassword(auth, email, pass);
+        await updateProfile(result.user, { displayName: name });
+        await sendEmailVerification(result.user, getActionCodeSettings());
+        // Immediately sign out to prevent session hijacking before verification
+        await signOut(auth);
+    };
 
+    const resendVerificationEmail = async (email: string, pass: string): Promise<"sent" | "already_verified"> => {
+        const cred = await signInWithEmailAndPassword(auth, email, pass);
+        if (cred.user.emailVerified) {
+            return "already_verified";
+        }
+        try {
+            await sendEmailVerification(cred.user, getActionCodeSettings());
+            return "sent";
+        } finally {
+            await signOut(auth);
+        }
+    };
 
     const resetPassword = async (email: string) => {
-        try {
-            await sendPasswordResetEmail(auth, email, getActionCodeSettings());
-        } catch (error) {
-            console.error("Error resetting password", error);
-            throw error;
-        }
-    }
+        await sendPasswordResetEmail(auth, email, getActionCodeSettings());
+    };
 
     const logout = async () => {
         try {
@@ -278,7 +272,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, role, userBranch, loading, signInWithGoogle, signInWithEmail, registerWithEmail, resetPassword, setBranch, logout }}>
+        <AuthContext.Provider value={{ user, role, userBranch, loading, signInWithGoogle, signInWithEmail, registerWithEmail, resendVerificationEmail, resetPassword, setBranch, logout }}>
             {children}
         </AuthContext.Provider>
     );
