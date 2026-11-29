@@ -16,16 +16,24 @@ const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
     const notificationTitle =
-        payload.notification?.title || payload.data?.title || "New Update";
+        payload.notification?.title || payload.data?.title || "JGECHelper Update";
     const notificationBody =
         payload.notification?.body ||
         payload.data?.body ||
         "Check out the latest changes on JGECHelper.";
+    const parsedSentAt = Number(payload.data?.sentAt);
 
     const notificationOptions = {
         body: notificationBody,
         icon: '/icon.png',
-        badge: '/icon.png',
+        badge: '/notification-badge.png',
+        tag: payload.data?.tag || 'jgechelper-announcement',
+        renotify: true,
+        timestamp: Number.isFinite(parsedSentAt) && parsedSentAt > 0 ? parsedSentAt : Date.now(),
+        vibrate: [100, 50, 100],
+        actions: [
+            { action: 'open', title: 'View Update' },
+        ],
         data: payload.data || {},
     };
 

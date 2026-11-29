@@ -99,9 +99,12 @@ export async function POST(request: Request) {
 
         // Send data-only Web Push messages so both foreground (onMessage) and
         // background (onBackgroundMessage in SW) render consistently without duplicates
+        const sentAtMs = Date.now();
         const fcmData: Record<string, string> = {
             title: cleanTitle,
             body: cleanBody,
+            tag: `jgec-${sentAtMs}`,
+            sentAt: String(sentAtMs),
             ...(cleanLink ? { link: cleanLink } : {}),
         };
 
@@ -113,6 +116,7 @@ export async function POST(request: Request) {
                         webpush: {
                             headers: {
                                 Urgency: "high",
+                                TTL: "86400",
                             },
                         },
                         topic: t,
@@ -130,6 +134,7 @@ export async function POST(request: Request) {
                 webpush: {
                     headers: {
                         Urgency: "high",
+                        TTL: "86400",
                     },
                 },
                 topic: targetTopics[0],

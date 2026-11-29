@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2, Mail } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isExpectedAuthError } from "@/lib/utils";
 
 export default function LoginPage() {
-    const { signInWithGoogle, signInWithEmail, resetPassword, user, role, logout, loading: authLoading } = useAuth();
+    const { signInWithGoogle, signInWithEmail, resendVerificationEmail, resetPassword, user, role, logout, loading: authLoading } = useAuth();
     const router = useRouter();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -16,6 +17,18 @@ export default function LoginPage() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [resetSuccess, setResetSuccess] = useState(false);
+    const [needsVerification, setNeedsVerification] = useState(false);
+    const [resendingVerification, setResendingVerification] = useState(false);
+    const [resendMessage, setResendMessage] = useState<string | null>(null);
+    const [resendCooldown, setResendCooldown] = useState(0);
+
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setInterval(() => {
+            setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [resendCooldown]);
 
     // Redirect if logged in (and verified if email auth)
     useEffect(() => {
@@ -37,12 +50,16 @@ export default function LoginPage() {
 
     const handleGoogleLogin = async () => {
         setError(null);
+        setNeedsVerification(false);
+        setResendMessage(null);
         try {
             await signInWithGoogle();
         } catch (error: unknown) {
-            console.error("Login failed", error);
+            if (!isExpectedAuthError(error)) {
+                console.warn("Google login failed:", error);
+            }
             const err = error as { code?: string };
-            if (err.code === 'auth/popup-closed-by-user') {
+            if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
                 setError("Sign in popup was closed before completion.");
             } else if (err.code === 'auth/unauthorized-domain') {
                 setError("Domain not authorized in Firebase Console.");
@@ -56,15 +73,27 @@ export default function LoginPage() {
 
     const handleEmailLogin = async (e: React.FormEvent) => {
         e.preventDefault();
-        setLoading(true);
+        const cleanEmail = email.trim();
         setError(null);
+        setNeedsVerification(false);
+        setResendMessage(null);
+
+        if (!cleanEmail || !password) {
+            setError("Please enter both your email and password.");
+            return;
+        }
+
+        setLoading(true);
         try {
-            await signInWithEmail(email, password);
+            await signInWithEmail(cleanEmail, password);
         } catch (error: unknown) {
-            console.error(error);
+            if (!isExpectedAuthError(error)) {
+                console.warn("Email login failed:", error);
+            }
             const err = error as { code?: string };
             if (err.code === "auth/email-not-verified") {
                 setError("Please verify your email before logging in. Check your inbox.");
+                setNeedsVerification(true);
             } else if (err.code === "auth/user-disabled") {
                 setError("Your account has been suspended. Please contact support.");
             } else if (err.code === "auth/too-many-requests") {
@@ -77,20 +106,50 @@ export default function LoginPage() {
         }
     };
 
+    const handleResendVerification = async () => {
+        const cleanEmail = email.trim();
+        if (!cleanEmail || !password || resendingVerification || resendCooldown > 0) return;
+        setResendingVerification(true);
+        setResendMessage(null);
+        try {
+            const status = await resendVerificationEmail(cleanEmail, password);
+            if (status === "already_verified") {
+                setError(null);
+                setNeedsVerification(false);
+                setResendMessage("Your email is already verified! Signing you in...");
+            } else {
+                setResendCooldown(45);
+                setResendMessage("Verification link sent! Please check your inbox and spam folder.");
+            }
+        } catch (err: unknown) {
+            const code = (err as { code?: string })?.code;
+            if (code === "auth/too-many-requests") {
+                setError("Too many requests. Please wait a minute before trying again.");
+            } else {
+                setError("Could not resend verification email. Double-check your password and try again.");
+            }
+        } finally {
+            setResendingVerification(false);
+        }
+    };
+
     const handleResetPassword = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!email) {
-            setError("Please enter your email first.");
+        const cleanEmail = email.trim();
+        if (!cleanEmail) {
+            setError("Please enter your email address first.");
             return;
         }
         setLoading(true);
         setError(null);
         setResetSuccess(false);
         try {
-            await resetPassword(email);
+            await resetPassword(cleanEmail);
             setResetSuccess(true);
         } catch (error: unknown) {
-            console.error(error);
+            if (!isExpectedAuthError(error)) {
+                console.warn("Reset password failed:", error);
+            }
             const err = error as { code?: string };
             if (err.code === 'auth/user-not-found') {
                 // Prevent email enumeration by returning the same confirmation state
@@ -192,7 +251,7 @@ export default function LoginPage() {
                                     <label htmlFor="password" className="block text-sm font-medium text-foreground">
                                         Password
                                     </label>
-                                    <button type="button" onClick={() => { setIsResetMode(true); setError(null); }} className="text-xs font-medium text-blue-500 hover:text-blue-600 hover:underline">
+                                    <button type="button" onClick={() => { setIsResetMode(true); setError(null); setNeedsVerification(false); setResendMessage(null); }} className="text-xs font-medium text-blue-500 hover:text-blue-600 hover:underline">
                                         Forgot Password?
                                     </button>
                                 </div>
@@ -207,6 +266,8 @@ export default function LoginPage() {
                                     />
                                     <button
                                         type="button"
+                                        aria-label={showPassword ? "Hide password" : "Show password"}
+                                        aria-pressed={showPassword}
                                         onClick={() => setShowPassword(!showPassword)}
                                         className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                                     >
@@ -215,7 +276,36 @@ export default function LoginPage() {
                                 </div>
                             </div>
 
-                            {error && <p className="text-sm text-red-500">{error}</p>}
+                            {error && (
+                                <div className="space-y-2 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
+                                    <p className="text-sm text-red-500">{error}</p>
+                                    {needsVerification && (
+                                        <button
+                                            type="button"
+                                            onClick={handleResendVerification}
+                                            disabled={resendingVerification || resendCooldown > 0}
+                                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-500 disabled:cursor-not-allowed disabled:opacity-60 dark:text-blue-400"
+                                        >
+                                            {resendingVerification ? (
+                                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            ) : (
+                                                <Mail className="h-3.5 w-3.5" />
+                                            )}
+                                            {resendingVerification
+                                                ? "Sending verification email..."
+                                                : resendCooldown > 0
+                                                ? `Resend available in ${resendCooldown}s`
+                                                : "Resend verification email"}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+
+                            {resendMessage && (
+                                <p className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                    {resendMessage}
+                                </p>
+                            )}
 
                             <button
                                 type="submit"

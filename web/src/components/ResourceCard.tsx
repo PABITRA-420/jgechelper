@@ -1,10 +1,14 @@
 "use client";
 
-import { Download, Eye, Loader2, X, BookOpen, ClipboardList, Calendar, File, AlertCircle } from "lucide-react";
+import { Download, Eye, Loader2, X, BookOpen, ClipboardList, Calendar, File, AlertCircle, Bookmark } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
-import { acquireBodyScrollLock, getRelativeTime, getSafeHttpUrl } from "@/lib/utils";
+import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
+import { useBookmarks } from "@/lib/user-preferences";
+import { acquireBodyScrollLock, getRelativeTime, getSafeHttpUrl, isImageUrl, isPreviewableUrl } from "@/lib/utils";
 
 interface ResourceProps {
+    id?: string;
     title: string;
     subject: string;
     semester: string;
@@ -59,24 +63,9 @@ const TYPE_CONFIG: Record<string, {
     },
 };
 
-function isImageUrl(url?: string | null): boolean {
-    if (!url) return false;
-    const lower = url.toLowerCase().split("?")[0];
-    return (
-        lower.endsWith(".jpg") ||
-        lower.endsWith(".jpeg") ||
-        lower.endsWith(".png") ||
-        lower.endsWith(".webp")
-    );
-}
-
-function isPreviewable(url?: string | null): boolean {
-    if (!url) return false;
-    const lower = url.toLowerCase().split("?")[0];
-    return lower.endsWith(".pdf") || isImageUrl(url);
-}
-
 export function ResourceCard({ resource }: { resource: ResourceProps }) {
+    const { user } = useAuth();
+    const { isBookmarked, toggleBookmark } = useBookmarks(user?.uid);
     const [downloading, setDownloading] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
 
@@ -88,11 +77,28 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
     const typeConfig = TYPE_CONFIG[resource.type] ?? TYPE_CONFIG["Others"];
     const { Icon } = typeConfig;
     const safeDownloadURL = getSafeHttpUrl(resource.downloadURL);
-    const canPreview = isPreviewable(safeDownloadURL);
+    const canPreview = isPreviewableUrl(safeDownloadURL);
     const isImagePreview = isImageUrl(safeDownloadURL);
+    const saved = isBookmarked(resource.id);
     const relativeDate = resource.createdAt
         ? getRelativeTime(resource.createdAt.toDate())
         : resource.date;
+
+    const handleBookmarkToggle = () => {
+        if (!resource.id || !user?.uid) return;
+        const nowSaved = toggleBookmark({
+            id: resource.id,
+            title: resource.title,
+            subject: resource.subject,
+            semester: resource.semester,
+            type: resource.type,
+            branch: resource.branch,
+            branches: resource.branches,
+            date: relativeDate,
+            downloadURL: safeDownloadURL ?? resource.downloadURL,
+        });
+        toast.success(nowSaved ? "Saved to bookmarks" : "Removed from bookmarks");
+    };
 
     // Lock body scroll and listen for Escape when preview modal is open
     useEffect(() => {
@@ -167,14 +173,32 @@ export function ResourceCard({ resource }: { resource: ResourceProps }) {
                     }}
                 />
 
-                {/* Icon + Type Badge */}
-                <div className="relative z-10 flex items-start justify-between">
+                {/* Icon + Type Badge + Bookmark */}
+                <div className="relative z-10 flex items-start justify-between gap-2">
                     <div className={`rounded-lg ${typeConfig.bg} p-3 ${typeConfig.color}`}>
                         <Icon className="h-6 w-6" />
                     </div>
-                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${typeConfig.badge}`}>
-                        {resource.type}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${typeConfig.badge}`}>
+                            {resource.type}
+                        </span>
+                        {resource.id && user?.uid && (
+                            <button
+                                type="button"
+                                onClick={handleBookmarkToggle}
+                                aria-label={saved ? "Remove bookmark" : "Bookmark resource"}
+                                aria-pressed={saved}
+                                title={saved ? "Remove bookmark" : "Save to bookmarks"}
+                                className={`rounded-lg border p-1.5 transition-colors ${
+                                    saved
+                                        ? "border-amber-300 bg-amber-50 text-amber-600 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-400 dark:hover:bg-amber-500/25"
+                                        : "border-zinc-200/80 bg-white/60 text-muted-foreground hover:bg-zinc-100 hover:text-foreground dark:border-zinc-800 dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                                }`}
+                            >
+                                <Bookmark className={`h-3.5 w-3.5 ${saved ? "fill-current" : ""}`} />
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 {/* Content */}

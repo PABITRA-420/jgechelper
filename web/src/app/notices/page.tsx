@@ -2,26 +2,19 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from "react";
 import { Navbar } from "@/components/Navbar";
-import { NoticeCard } from "@/components/NoticeCard";
+import { NoticeCard, type NoticeProps } from "@/components/NoticeCard";
 import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { BellOff, Search, Loader2 } from "lucide-react";
+import { BellOff, Search, Loader2, CheckCheck } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { markNoticesAsSeen, useSeenNoticeIds } from "@/lib/user-preferences";
 
 const BATCH_SIZE = 10;
 
-interface Notice {
-    id: number; // Keeping number to match interface, but real DB uses string. Handled in map.
-    title: string;
-    date: string;
-    category: "General" | "Exam" | "Holiday" | "Urgent";
-    description: string;
+interface Notice extends NoticeProps {
     priority?: "High" | "Normal";
-    createdAt?: number;
-    attachmentUrl?: string;
-    attachmentName?: string;
 }
 
 export default function NoticesPage() {
@@ -37,11 +30,15 @@ function NoticesContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const initialSearch = searchParams.get("search") || "";
+    const deepLinkNoticeId = searchParams.get("notice") || "";
     const [notices, setNotices] = useState<Notice[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState(initialSearch);
     const [selectedCategory, setSelectedCategory] = useState("All");
     const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
+    const [nowMs] = useState(() => Date.now());
+    const seenNoticeIds = useSeenNoticeIds(user?.uid);
+    const latestNoticesRef = useRef<Notice[]>([]);
 
     // Ref for the infinite scroll sentinel
     const sentinelRef = useRef<HTMLDivElement>(null);
@@ -80,6 +77,7 @@ function NoticesContent() {
                     };
                 }) as unknown as Notice[];
 
+            latestNoticesRef.current = fetchedNotices;
             setNotices(fetchedNotices);
             setLoading(false);
         }, (error) => {
@@ -89,6 +87,19 @@ function NoticesContent() {
 
         return () => unsubscribe();
     }, [authLoading, user, role]);
+
+    // Mark visited notices as read when leaving /notices so Navbar unread count stays accurate
+    useEffect(() => {
+        const uid = user?.uid;
+        return () => {
+            if (uid && latestNoticesRef.current.length > 0) {
+                markNoticesAsSeen(
+                    uid,
+                    latestNoticesRef.current.map((n) => n.id)
+                );
+            }
+        };
+    }, [user?.uid]);
 
     // Filter notices by category + search query
     const filteredNotices = useMemo(() => {
@@ -114,12 +125,49 @@ function NoticesContent() {
     }, [notices, searchQuery, selectedCategory]);
 
     // Visible slice for infinite scroll — Feature #5
+    const deepLinkIdx = deepLinkNoticeId
+        ? filteredNotices.findIndex((n) => String(n.id) === deepLinkNoticeId)
+        : -1;
+    const effectiveVisibleCount =
+        deepLinkIdx >= 0 ? Math.max(visibleCount, deepLinkIdx + 1) : visibleCount;
+
     const visibleNotices = useMemo(
-        () => filteredNotices.slice(0, visibleCount),
-        [filteredNotices, visibleCount]
+        () => filteredNotices.slice(0, effectiveVisibleCount),
+        [filteredNotices, effectiveVisibleCount]
     );
 
-    const hasMore = visibleCount < filteredNotices.length;
+    const hasMore = effectiveVisibleCount < filteredNotices.length;
+
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const unreadRecentCount = useMemo(
+        () =>
+            notices.filter(
+                (n) =>
+                    !seenNoticeIds.has(String(n.id)) &&
+                    Boolean(n.createdAt && n.createdAt > 0 && nowMs - n.createdAt < sevenDaysMs)
+            ).length,
+        [notices, seenNoticeIds, nowMs, sevenDaysMs]
+    );
+
+    const handleMarkAllRead = () => {
+        if (!user?.uid || notices.length === 0) return;
+        markNoticesAsSeen(
+            user.uid,
+            notices.map((n) => n.id)
+        );
+    };
+
+    const uid = user?.uid;
+    const handleMarkSingleRead = (id: string) => {
+        if (!uid) return;
+        markNoticesAsSeen(uid, [id]);
+    };
+
+    const handleClearFilters = () => {
+        setSearchQuery("");
+        setSelectedCategory("All");
+        setVisibleCount(BATCH_SIZE);
+    };
 
     // Handler functions that reset scroll when filters change
     const handleSearchChange = (value: string) => {
@@ -189,21 +237,34 @@ function NoticesContent() {
             </div>
 
             <div className="container mt-8 max-w-4xl px-4 md:px-6 mx-auto">
-                {/* Category Filter Tabs */}
+                {/* Category Filter Tabs + Mark All Read */}
                 {!loading && notices.length > 0 && (
-                    <div className="mb-6 flex flex-wrap gap-2">
-                        {["All", "General", "Exam", "Holiday", "Urgent"].map((cat) => (
+                    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap gap-2">
+                            {["All", "General", "Exam", "Holiday", "Urgent"].map((cat) => (
+                                <button
+                                    key={cat}
+                                    onClick={() => handleCategoryChange(cat)}
+                                    className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${selectedCategory === cat
+                                        ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                                        : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
+                                        }`}
+                                >
+                                    {cat}
+                                </button>
+                            ))}
+                        </div>
+
+                        {unreadRecentCount > 0 && (
                             <button
-                                key={cat}
-                                onClick={() => handleCategoryChange(cat)}
-                                className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${selectedCategory === cat
-                                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
-                                    }`}
+                                type="button"
+                                onClick={handleMarkAllRead}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-zinc-100 hover:text-foreground dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
                             >
-                                {cat}
+                                <CheckCheck className="h-3.5 w-3.5 text-blue-500" />
+                                Mark all as read
                             </button>
-                        ))}
+                        )}
                     </div>
                 )}
 
@@ -242,7 +303,13 @@ function NoticesContent() {
                                             show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
                                         }}
                                     >
-                                        <NoticeCard notice={notice} />
+                                        <NoticeCard
+                                            notice={notice}
+                                            isSeen={seenNoticeIds.has(String(notice.id))}
+                                            isHighlighted={Boolean(deepLinkNoticeId && String(notice.id) === deepLinkNoticeId)}
+                                            initialOpen={Boolean(deepLinkNoticeId && String(notice.id) === deepLinkNoticeId)}
+                                            onMarkRead={handleMarkSingleRead}
+                                        />
                                     </motion.div>
                                 ))}
                             </AnimatePresence>
@@ -265,14 +332,23 @@ function NoticesContent() {
                                 <BellOff className="h-8 w-8 text-zinc-400 dark:text-zinc-600" />
                             </div>
                             <h3 className="text-lg font-medium text-foreground">
-                                {searchQuery.trim() ? "No matching notices" : "No notices yet"}
+                                {searchQuery.trim() || selectedCategory !== "All" ? "No matching notices" : "No notices yet"}
                             </h3>
                             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                                {searchQuery.trim()
-                                    ? "Try adjusting your search query."
+                                {searchQuery.trim() || selectedCategory !== "All"
+                                    ? "Try adjusting your search or category filter."
                                     : "We haven\u0027t published any official announcements yet. Check back later!"}
                             </p>
-                            {!searchQuery.trim() && role === "admin" && (
+                            {(searchQuery.trim() || selectedCategory !== "All") && (
+                                <button
+                                    type="button"
+                                    onClick={handleClearFilters}
+                                    className="mt-4 rounded-lg border border-zinc-200 px-4 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-zinc-100 hover:text-foreground dark:border-zinc-700 dark:hover:bg-zinc-800"
+                                >
+                                    Clear filters
+                                </button>
+                            )}
+                            {!searchQuery.trim() && selectedCategory === "All" && role === "admin" && (
                                 <button
                                     onClick={() => router.push('/admin/notices')}
                                     className="mt-6 rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background transition-colors hover:bg-foreground/90"

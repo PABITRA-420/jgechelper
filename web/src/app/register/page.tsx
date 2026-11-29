@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Check, Circle, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { validatePasswordStrength } from "@/lib/utils";
+import { getPasswordRuleChecks, isExpectedAuthError, validatePasswordStrength } from "@/lib/utils";
 
 export default function RegisterPage() {
     const { signInWithGoogle, registerWithEmail, user, role, loading: authLoading } = useAuth();
@@ -13,11 +13,24 @@ export default function RegisterPage() {
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [passwordFocused, setPasswordFocused] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [showPassword, setShowPassword] = useState(false);
 
     const [verificationSent, setVerificationSent] = useState(false);
+
+    const passwordChecks = getPasswordRuleChecks(password);
+    const metRulesCount = passwordChecks.filter((c) => c.met).length;
+    const strengthPercent = (metRulesCount / passwordChecks.length) * 100;
+    const strengthMeta =
+        metRulesCount <= 1
+            ? { label: "Weak", barClass: "bg-red-500", textClass: "text-red-500" }
+            : metRulesCount <= 3
+            ? { label: "Fair", barClass: "bg-amber-500", textClass: "text-amber-500" }
+            : metRulesCount === 4
+            ? { label: "Good", barClass: "bg-blue-500", textClass: "text-blue-500" }
+            : { label: "Strong", barClass: "bg-emerald-500", textClass: "text-emerald-500" };
 
     // Redirect if logged in (and verified if email auth)
     useEffect(() => {
@@ -36,31 +49,54 @@ export default function RegisterPage() {
     }, [user, role, router]);
 
     const handleGoogleRegister = async () => {
+        setError(null);
         try {
             await signInWithGoogle();
-        } catch (error) {
-            console.error("Registration failed", error);
+        } catch (error: unknown) {
+            if (!isExpectedAuthError(error)) {
+                console.warn("Registration failed:", error);
+            }
+            const code = (error as { code?: string })?.code;
+            if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+                setError("Sign up popup was closed before completion.");
+            } else if (code === "auth/user-disabled") {
+                setError("Your account has been suspended. Please contact support.");
+            } else {
+                setError("Google Sign Up failed. Please try again.");
+            }
         }
     };
 
     const handleEmailRegister = async (e: React.FormEvent) => {
         e.preventDefault();
-        setLoading(true);
+        const cleanName = name.trim();
+        const cleanEmail = email.trim();
         setError(null);
+
+        if (!cleanName) {
+            setError("Please enter your full name.");
+            return;
+        }
+        if (!cleanEmail) {
+            setError("Please enter your email address.");
+            return;
+        }
 
         // Password Validation
         const passwordError = validatePasswordStrength(password);
         if (passwordError) {
             setError(passwordError);
-            setLoading(false);
             return;
         }
 
+        setLoading(true);
         try {
-            await registerWithEmail(name, email, password);
+            await registerWithEmail(cleanName, cleanEmail, password);
             setVerificationSent(true);
         } catch (err: unknown) {
-            console.error(err);
+            if (!isExpectedAuthError(err)) {
+                console.warn("Registration error:", err);
+            }
             const code = (err as { code?: string })?.code;
             if (code === "auth/weak-password") {
                 setError("Password does not meet security requirements.");
@@ -161,16 +197,55 @@ export default function RegisterPage() {
                                 placeholder="••••••••"
                                 className="w-full rounded-lg border border-input bg-background/50 px-4 py-2 pr-10 text-foreground placeholder:text-muted-foreground focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
                                 value={password}
+                                onFocus={() => setPasswordFocused(true)}
                                 onChange={(e) => setPassword(e.target.value)}
                             />
                             <button
                                 type="button"
+                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                aria-pressed={showPassword}
                                 onClick={() => setShowPassword(!showPassword)}
                                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                             >
                                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                             </button>
                             </div>
+
+                            {(passwordFocused || password.length > 0) && (
+                                <div className="mt-3 space-y-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className="text-muted-foreground font-medium">Password strength</span>
+                                        <span className={`font-semibold ${strengthMeta.textClass}`}>
+                                            {strengthMeta.label}
+                                        </span>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                                        <div
+                                            className={`h-full transition-all duration-300 ${strengthMeta.barClass}`}
+                                            style={{ width: `${strengthPercent}%` }}
+                                        />
+                                    </div>
+                                    <ul className="grid grid-cols-1 gap-1 pt-1">
+                                        {passwordChecks.map((rule) => (
+                                            <li
+                                                key={rule.id}
+                                                className={`flex items-center gap-1.5 text-[11px] transition-colors ${
+                                                    rule.met
+                                                        ? "text-emerald-600 dark:text-emerald-400"
+                                                        : "text-muted-foreground"
+                                                }`}
+                                            >
+                                                {rule.met ? (
+                                                    <Check className="h-3 w-3 shrink-0" />
+                                                ) : (
+                                                    <Circle className="h-3 w-3 shrink-0 opacity-60" />
+                                                )}
+                                                <span>{rule.label}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
                         </div>
 
                         {error && <p className="text-sm text-red-500">{error}</p>}
