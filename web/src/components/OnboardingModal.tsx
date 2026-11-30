@@ -12,13 +12,9 @@ export function OnboardingWrapper({ children }: { children: React.ReactNode }) {
     const { user, role, userBranch, loading, setBranch } = useAuth();
     const [submittingBranch, setSubmittingBranch] = useState<string | null>(null);
 
-    // If still evaluating auth state, render nothing to avoid flash
-    if (loading) {
-        return null;
-    }
-
-    // Security Gate: If completely unauthenticated, unverified (no role), or they already have a branch, render the app normally
-    if (!user || !role || userBranch || role === "admin") {
+    // Render app immediately during auth initialization (preventing a blank screen and preserving SSR HTML for SEO),
+    // and whenever the visitor is unauthenticated, unverified, already has a branch, or is an admin.
+    if (loading || !user || !role || userBranch || role === "admin") {
         return <>{children}</>;
     }
 

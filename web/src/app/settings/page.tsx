@@ -10,7 +10,7 @@ import { requestNotificationPermission, getFCMToken } from "@/lib/notification-s
 import { toast } from "sonner";
 
 export default function SettingsPage() {
-    const { user, role, userBranch } = useAuth();
+    const { user, role, userBranch, loading: authLoading } = useAuth();
     const [activeTab, setActiveTab] = useState("profile");
     const [pushEnabled, setPushEnabled] = useState(true);
     const [loadingPush, setLoadingPush] = useState(true);
@@ -98,6 +98,20 @@ export default function SettingsPage() {
             setLoadingPush(false);
         }
     };
+
+    if (authLoading) {
+        return (
+            <main className="min-h-screen bg-background pb-20">
+                <Navbar />
+                <div className="flex h-[80vh] items-center justify-center">
+                    <div className="flex flex-col items-center gap-3">
+                        <div className="h-8 w-8 animate-spin rounded-full border-4 border-zinc-200 border-t-foreground dark:border-zinc-800" />
+                        <p className="text-sm text-muted-foreground animate-pulse">Loading settings...</p>
+                    </div>
+                </div>
+            </main>
+        );
+    }
 
     if (!user || !role) {
         return (

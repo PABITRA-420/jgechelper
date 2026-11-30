@@ -16,21 +16,65 @@ const inter = Inter({
   subsets: ["latin"],
 });
 
+const siteUrl = "https://jgechelper-web.vercel.app";
+const siteTitle = "JGECHelper | PYQs, Notes & Notices";
+const siteDescription =
+  "JGECHelper— free JGEC PYQs, previous year question papers, class notes, routines & notices for Jalpaiguri Government Engineering College.";
+
+const websiteJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      name: "JGECHelper",
+      alternateName: ["JGEC Helper", "jgec helper", "JGEC PYQ Hub", "JGEC PYQ"],
+      url: siteUrl,
+      description: siteDescription,
+    },
+    {
+      "@type": "WebApplication",
+      name: "JGECHelper",
+      alternateName: "JGEC Helper",
+      url: siteUrl,
+      applicationCategory: "EducationalApplication",
+      operatingSystem: "Web",
+      description: siteDescription,
+      about: {
+        "@type": "EducationalOrganization",
+        name: "Jalpaiguri Government Engineering College",
+        alternateName: "JGEC",
+      },
+    },
+  ],
+};
+
 export const metadata: Metadata = {
-  metadataBase: new URL('https://jgechelper-web.vercel.app'),
-  title: "JGECHelper - Your Academic Companion",
-  description: "The ultimate resource hub for JGEC students.",
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: siteTitle,
+    template: "%s",
+  },
+  description: siteDescription,
   keywords: [
     "JGECHelper",
+    "JGEC Helper",
+    "jgec helper",
     "JGEC",
+    "JGEC PYQ",
+    "JGEC PYQs",
+    "jgec pyq",
+    "jgec previous year question",
+    "JGEC previous year question papers",
+    "jgec question paper",
+    "jgec notes",
+    "JGEC notes",
+    "jgec study material",
+    "jgec notices",
+    "jgec routine",
+    "jgec syllabus",
     "Jalpaiguri Government Engineering College",
-    "JGEC resources",
-    "JGEC notices",
-    "engineering study materials",
+    "MAKAUT JGEC PYQ",
   ],
-  alternates: {
-    canonical: "/",
-  },
   robots: {
     index: true,
     follow: true,
@@ -43,15 +87,16 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "JGECHelper - Your Academic Companion",
-    description: "The ultimate resource hub for JGEC students.",
-    url: "https://jgechelper-web.vercel.app", // Fallback, normally absolute URL
+    title: siteTitle,
+    description: siteDescription,
+    url: siteUrl,
     siteName: "JGECHelper",
     images: [
       {
-        url: "/icon.png", // Next.js standard public icon fallback
-        width: 800,
-        height: 600,
+        url: "/icon.png",
+        width: 512,
+        height: 512,
+        alt: "JGECHelper - JGEC Helper Logo",
       },
     ],
     locale: "en_US",
@@ -59,8 +104,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "JGECHelper - Your Academic Companion",
-    description: "The ultimate resource hub for JGEC students.",
+    title: siteTitle,
+    description: siteDescription,
     images: ["/icon.png"],
   },
 };
@@ -73,6 +118,12 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} ${GeistSans.variable} antialiased selection:bg-primary selection:text-primary-foreground`}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(websiteJsonLd).replace(/</g, "\\u003c"),
+          }}
+        />
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
