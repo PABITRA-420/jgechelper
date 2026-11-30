@@ -77,19 +77,15 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
         }
     }, []);
 
-    // 1. Initial Load: Show a loading state instead of returning null to unblock FCP / SSR.
-    if (settingsLoading || arrivalTime === null) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-black">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent"></div>
-            </div>
-        );
+    // 1. While settings are loading (or maintenance is OFF), keep rendering {children} so SSR HTML
+    //    and First Contentful Paint are never blocked behind a spinner for crawlers or visitors.
+    if (settingsLoading || !maintenanceMode) {
+        return <>{children}</>;
     }
 
-    // 2. Auth Loading: If maintenance is ON, we must wait for auth to finish loading 
-    //    so we don't accidentally show the maintenance screen to an admin before Firebase 
-    //    confirms their role.
-    if (maintenanceMode && authLoading) {
+    // 2. Auth / Arrival Check: When maintenance IS active, wait until auth & arrival timestamp finish
+    //    so admins aren't flashed the maintenance screen before role verification resolves.
+    if (authLoading || arrivalTime === null) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-black">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent"></div>
@@ -102,16 +98,14 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
         return (
             <>
                 {/* Professional Sticky Banner to notify Admin they are bypassing maintenance */}
-                {maintenanceMode && (
-                    <div className="sticky top-0 z-[100] w-full bg-red-600 px-4 py-2 shadow-md">
-                        <div className="flex items-center justify-center gap-2 text-sm font-medium text-white">
-                            <AlertTriangle className="h-4 w-4" />
-                            <span>
-                                Maintenance Mode is currently active! You are bypassing this as an administrator.
-                            </span>
-                        </div>
+                <div className="sticky top-0 z-[100] w-full bg-red-600 px-4 py-2 shadow-md">
+                    <div className="flex items-center justify-center gap-2 text-sm font-medium text-white">
+                        <AlertTriangle className="h-4 w-4" />
+                        <span>
+                            Maintenance Mode is currently active! You are bypassing this as an administrator.
+                        </span>
                     </div>
-                )}
+                </div>
                 {children}
             </>
         );
@@ -119,36 +113,30 @@ export default function MaintenanceWrapper({ children }: MaintenanceWrapperProps
 
     // 4. Login Exception: If maintenance is on, we still need to allow unauthenticated 
     //    users (who might be admins) to access the login page to authenticate and bypass.
-    if (maintenanceMode && pathname === "/login") {
+    if (pathname === "/login") {
         return <>{children}</>;
     }
 
     // 5. Existing Users vs New Users Logic (General Users) — fail closed if start timestamp is missing
     const isNewVisitor = maintenanceStartedAt ? arrivalTime > maintenanceStartedAt : true;
 
-
-    if (maintenanceMode) {
-        if (isNewVisitor) {
-            // New visitors see the maintenance screen
-            return <MaintenanceScreen contactEmail={contactEmail} estimatedEndTime={estimatedEndTime} />;
-        } else {
-            // Existing visitors get the yellow warning banner but can continue their session
-            return (
-                <>
-                    <div className="sticky top-0 z-[100] w-full bg-amber-500 px-4 py-2 shadow-sm text-center">
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 text-sm font-medium text-amber-950">
-                            <AlertTriangle className="h-4 w-4 shrink-0" />
-                            <span>
-                                Scheduled Maintenance is currently active. New visitors are restricted, but you may finish your current session.
-                            </span>
-                        </div>
-                    </div>
-                    {children}
-                </>
-            );
-        }
+    if (isNewVisitor) {
+        // New visitors see the maintenance screen
+        return <MaintenanceScreen contactEmail={contactEmail} estimatedEndTime={estimatedEndTime} />;
     }
 
-    // 6. Maintenance is OFF
-    return <>{children}</>;
+    // Existing visitors get the yellow warning banner but can continue their session
+    return (
+        <>
+            <div className="sticky top-0 z-[100] w-full bg-amber-500 px-4 py-2 shadow-sm text-center">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-2 text-sm font-medium text-amber-950">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>
+                        Scheduled Maintenance is currently active. New visitors are restricted, but you may finish your current session.
+                    </span>
+                </div>
+            </div>
+            {children}
+        </>
+    );
 }
